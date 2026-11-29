@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import stat
 import tempfile
@@ -57,10 +58,27 @@ class ProEditPlan(BaseModel):
 
 
 class ProEditingDirector:
-    """Derive restrained transitions, existing editorial overlays, and SFX cues."""
+    """Derive Pro transitions, editorial callouts, and sound-effect cues."""
 
-    TRANSITION_DURATION_SECONDS = 0.3
+    TRANSITION_DURATION_SECONDS = 0.5
+    TRANSITION_INTERVAL_SCENES = 8
+    CALLOUT_INTERVAL_SCENES = 4
     SOUND_EFFECT_VOLUME = 0.16
+    EDITORIAL_STOP_WORDS: ClassVar[frozenset[str]] = frozenset(
+        {
+            "about", "after", "again", "also", "and", "any", "are", "because",
+            "been", "before", "being", "but", "can", "could", "did", "does",
+            "doing", "during", "each", "every", "everything", "few", "for",
+            "from", "had", "has", "have", "here", "how", "into", "its", "just",
+            "many", "might", "more", "most", "much", "must", "not", "nothing",
+            "now", "only", "other", "our", "out", "over", "same", "should",
+            "since", "some", "something", "such", "than", "that", "the", "their",
+            "them", "then", "there", "these", "they", "this", "those", "through",
+            "too", "under", "until", "very", "was", "were", "what", "when",
+            "where", "which", "while", "who", "why", "will", "with", "would",
+            "you",
+        }
+    )
     CUE_KEYWORDS: ClassVar[dict[str, tuple[str, ...]]] = {
         "reveal": ("reveal", "reveals", "secret", "surprise", "turns out"),
         "impact": ("impact", "crash", "strike", "smash", "explosion"),
@@ -82,6 +100,18 @@ class ProEditingDirector:
         effects = self._load_sound_effects(sound_effects_directory)
         directions: list[ProSceneDirection] = []
         sound_events: list[ProSoundEffectEvent] = []
+        section_boundaries = any(
+            scene.section_id != storyboard.scenes[index - 1].section_id
+            for index, scene in enumerate(storyboard.scenes)
+            if index > 0
+        )
+        authored_fades = any(
+            scene.transition == "fade"
+            for scene in storyboard.scenes[1:]
+        )
+        use_periodic_fades = not (section_boundaries or authored_fades)
+        effect_occurrences: dict[str, int] = {}
+        recent_callouts: list[str] = []
 
         for index, (scene, clip) in enumerate(
             zip(storyboard.scenes, assembly_plan.clips, strict=True)
@@ -93,8 +123,13 @@ class ProEditingDirector:
                 index > 0
                 and scene.section_id != storyboard.scenes[index - 1].section_id
             )
+            periodic_fade = (
+                use_periodic_fades
+                and index > 0
+                and (index + 1) % self.TRANSITION_INTERVAL_SCENES == 0
+            )
             use_fade = index > 0 and (
-                section_changed or scene.transition == "fade"
+                section_changed or scene.transition == "fade" or periodic_fade
             )
             transition: Transition = "fade" if use_fade else "cut"
             transition_duration = (
@@ -106,7 +141,18 @@ class ProEditingDirector:
                 raise ValueError(
                     f"{scene.scene_id} has a multiline Pro text overlay."
                 )
+            if (
+                not overlay_text
+                and not scene.callout_not_warranted
+                and (index + 1) % self.CALLOUT_INTERVAL_SCENES == 0
+            ):
+                overlay_text = self._editorial_callout(
+                    scene.sentence.strip() or scene.narration,
+                    recent_callouts,
+                )
             if overlay_text:
+                recent_callouts.append(overlay_text.casefold())
+                recent_callouts = recent_callouts[-2:]
                 visible_text = " ".join(
                     detect_visible_text(clip.image_path)
                 ).casefold()
@@ -128,8 +174,10 @@ class ProEditingDirector:
                 narration=scene.narration,
             )
             if cue is not None:
-                effect = self._select_sound_effect(effects, cue)
+                occurrence = effect_occurrences.get(cue, 0)
+                effect = self._select_sound_effect(effects, cue, occurrence)
                 if effect is not None:
+                    effect_occurrences[cue] = occurrence + 1
                     sound_events.append(
                         ProSoundEffectEvent(
                             file_path=str(effect[1]),
@@ -144,6 +192,31 @@ class ProEditingDirector:
             total_duration_seconds=assembly_plan.total_duration_seconds,
             scenes=directions,
             sound_effects=sound_events,
+        )
+
+    @classmethod
+    def _editorial_callout(
+        cls,
+        narration: str,
+        recent_callouts: list[str],
+    ) -> str:
+        candidates = []
+        for token in re.findall(r"[A-Za-z0-9]+", narration):
+            normalized = token.casefold()
+            if (
+                len(normalized) < 4
+                or normalized in cls.EDITORIAL_STOP_WORDS
+                or normalized in candidates
+            ):
+                continue
+            candidates.append(normalized)
+        return next(
+            (
+                candidate.upper()
+                for candidate in candidates
+                if candidate not in recent_callouts
+            ),
+            "",
         )
 
     @staticmethod
@@ -213,6 +286,7 @@ class ProEditingDirector:
     def _select_sound_effect(
         effects: list[tuple[SoundEffectDefinition, Path]],
         cue: str,
+        occurrence: int = 0,
     ) -> tuple[SoundEffectDefinition, Path] | None:
         matching = [
             item
@@ -222,11 +296,8 @@ class ProEditingDirector:
                 tag.strip().casefold() for tag in item[0].tags
             })
         ]
-        return (
-            min(matching, key=lambda item: item[0].file.casefold())
-            if matching
-            else None
-        )
+        matching.sort(key=lambda item: item[0].file.casefold())
+        return matching[occurrence % len(matching)] if matching else None
 
 
 def prepare_sound_effects_archive(

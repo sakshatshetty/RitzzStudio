@@ -132,9 +132,7 @@ class VideoMotionEngine:
                 )
 
             motion = scene.camera_motion
-            if editing_style == "pro":
-                motion = "static"
-            elif editing_style == "history":
+            if editing_style in {"history", "pro"}:
                 sentence_text = scene.sentence.strip() or scene.narration.strip()
                 if len(sentence_text.split()) >= 12:
                     motion = (
@@ -154,7 +152,7 @@ class VideoMotionEngine:
                     motion,
                     zoom_amount=(
                         self.HISTORY_ZOOM_AMOUNT
-                        if editing_style == "history"
+                        if editing_style in {"history", "pro"}
                         else self.ZOOM_AMOUNT
                     ),
                 )

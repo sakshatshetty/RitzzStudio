@@ -127,11 +127,14 @@ or use the Pro sound-effects library.
 
 Choose **Pro** to run the deterministic Python editing director immediately
 before FFmpeg rendering. It reads the audio-timed storyboard and render timeline,
-adds short dissolves at section changes, places any storyboard editorial
-callouts as timed overlays only when image OCR confirms the text is missing,
-and mixes tagged sound effects when the narration matches a cue. Pro keeps
-camera motion static. Hard cut and History do not run the Pro director or use
-its effects.
+adds short dissolves at section changes (or every eight scenes when no authored
+section changes or fades exist), adds one-word uppercase editorial callouts about every
+four scenes when none are authored, and mixes tagged sound effects when the
+narration matches a cue. Matching effects rotate deterministically instead of
+reusing the first file. Eligible sentences of at least 12 words receive smooth,
+alternating 5% zooms; shorter scenes remain static. Overlays are rendered only
+when image OCR confirms the text is missing. Hard cut and History do not run
+the Pro director or use its effects.
 
 Pro requires a permanent same-repository GitHub release with tag
 `pro-sound-effects` and asset `ritzz-pro-sound-effects.zip`. The ZIP must contain

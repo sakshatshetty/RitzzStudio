@@ -52,7 +52,7 @@ def _storyboard() -> Storyboard:
     )
 
 
-def _assembly_plan() -> VideoAssemblyPlan:
+def _assembly_plan(scene_count: int = 3) -> VideoAssemblyPlan:
     return VideoAssemblyPlan(
         topic="Test topic",
         width=320,
@@ -65,9 +65,9 @@ def _assembly_plan() -> VideoAssemblyPlan:
                 start_seconds=(index - 1) * 3,
                 duration_seconds=3,
             )
-            for index in range(1, 4)
+            for index in range(1, scene_count + 1)
         ],
-        total_duration_seconds=9,
+        total_duration_seconds=scene_count * 3,
     )
 
 
@@ -75,12 +75,20 @@ def _sound_effect_library(path):
     path.mkdir()
     (path / "whoosh.wav").write_bytes(b"whoosh")
     (path / "impact.wav").write_bytes(b"impact")
+    (path / "water_a.wav").write_bytes(b"water a")
+    (path / "water_b.wav").write_bytes(b"water b")
+    (path / "transition_a.wav").write_bytes(b"transition a")
+    (path / "transition_b.wav").write_bytes(b"transition b")
     (path / "manifest.json").write_text(
         json.dumps(
             {
                 "effects": [
                     {"file": "whoosh.wav", "tags": ["transition", "whoosh"]},
                     {"file": "impact.wav", "tags": ["impact"]},
+                    {"file": "water_a.wav", "tags": ["water"]},
+                    {"file": "water_b.wav", "tags": ["water"]},
+                    {"file": "transition_a.wav", "tags": ["transition"]},
+                    {"file": "transition_b.wav", "tags": ["transition"]},
                 ]
             }
         ),
@@ -110,15 +118,86 @@ def test_director_chooses_section_fades_overlay_and_script_cued_sfx(
         "fade",
         "cut",
     ]
-    assert plan.scenes[1].transition_duration_seconds == 0.3
+    assert plan.scenes[1].transition_duration_seconds == 0.5
     assert plan.scenes[1].overlay_text == "REVEAL"
     assert plan.scenes[1].overlay_position == "lower_right"
     assert [(event.cue, event.start_seconds) for event in plan.sound_effects] == [
         ("transition", 3),
         ("impact", 6),
     ]
-    assert plan.sound_effects[0].file_path.endswith("whoosh.wav")
+    assert plan.sound_effects[0].file_path.endswith("transition_a.wav")
     assert plan.sound_effects[1].file_path.endswith("impact.wav")
+
+
+def test_director_adds_fallback_edits_and_rotates_matching_effects(
+    tmp_path,
+    monkeypatch,
+):
+    library = _sound_effect_library(tmp_path / "effects")
+    monkeypatch.setattr(
+        "modules.video.pro_director.detect_visible_text",
+        lambda _path: (),
+    )
+    scenes = [
+        {
+            "scene_id": f"scene_{index:03d}",
+            "section_id": "supplied_script",
+            "start_seconds": (index - 1) * 3,
+            "duration_seconds": 3,
+            "narration": (
+                f"The pirate studies water beside the ancient harbor, "
+                f"showing a new detail {index}."
+            ),
+            "visual_description": "A simple scene showing a new detail.",
+            "image_prompt": "Draw a clear pirate scene.",
+        }
+        for index in range(1, 17)
+    ]
+    storyboard = Storyboard.model_validate(
+        {
+            "topic": "Test topic",
+            "target_duration_seconds": 48,
+            "total_scene_duration_seconds": 48,
+            "scenes": scenes,
+        }
+    )
+
+    plan = ProEditingDirector().create_plan(
+        storyboard,
+        _assembly_plan(scene_count=16),
+        library,
+    )
+
+    assert [
+        scene.scene_id
+        for scene in plan.scenes
+        if scene.incoming_transition == "fade"
+    ] == ["scene_008", "scene_016"]
+    assert [
+        scene.scene_id
+        for scene in plan.scenes
+        if scene.overlay_text
+    ] == ["scene_004", "scene_008", "scene_012", "scene_016"]
+    assert all(
+        scene.overlay_text.isupper()
+        and len(scene.overlay_text.split()) == 1
+        for scene in plan.scenes
+        if scene.overlay_text
+    )
+    water_effects = [
+        event.file_path
+        for event in plan.sound_effects
+        if event.cue == "water"
+    ]
+    assert len(water_effects) == 14
+    assert len(set(water_effects)) == 2
+    transition_effects = [
+        event.file_path
+        for event in plan.sound_effects
+        if event.cue == "transition"
+    ]
+    assert len(transition_effects) == 2
+    assert transition_effects[0] != transition_effects[1]
 
 
 def test_director_rejects_misaligned_storyboard_and_video_timeline(tmp_path):
