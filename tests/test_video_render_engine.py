@@ -541,6 +541,9 @@ def test_pro_filter_script_applies_fade_overlay_and_sound_effect_mix(
     motion_plan = create_motion_plan().model_copy(
         update={"editing_style": "pro"}
     )
+    motion_plan.instructions[0] = motion_plan.instructions[0].model_copy(
+        update={"zoom_end": 1.05}
+    )
     pro_plan = ProEditPlan(
         topic=assembly_plan.topic,
         total_duration_seconds=assembly_plan.total_duration_seconds,
@@ -555,7 +558,7 @@ def test_pro_filter_script_applies_fade_overlay_and_sound_effect_mix(
                 start_seconds=1,
                 duration_seconds=1,
                 incoming_transition="fade",
-                transition_duration_seconds=0.3,
+                transition_duration_seconds=0.5,
                 overlay_text="REVEAL",
                 overlay_position="top_center",
             ),
@@ -580,7 +583,8 @@ def test_pro_filter_script_applies_fade_overlay_and_sound_effect_mix(
         pro_edit_plan=pro_plan,
     )
 
-    assert "xfade=transition=fade:duration=0.300000:offset=0.700000" in filter_script
+    assert "xfade=transition=fade:duration=0.500000:offset=0.500000" in filter_script
+    assert "zoompan=" in filter_script
     assert "drawtext=fontfile=" in filter_script
     assert "text='REVEAL'" in filter_script
     assert "amix=inputs=2:duration=first" in filter_script
@@ -609,6 +613,9 @@ def test_pro_render_keeps_audio_duration_with_transition_and_sound_effect(
     assembly_plan = create_assembly_plan(images)
     motion_plan = create_motion_plan().model_copy(
         update={"editing_style": "pro"}
+    )
+    motion_plan.instructions[0] = motion_plan.instructions[0].model_copy(
+        update={"zoom_end": 1.05}
     )
     narration = create_test_audio(tmp_path, duration_seconds=3.0)
     sound_effect = tmp_path / "whoosh.wav"
@@ -647,7 +654,7 @@ def test_pro_render_keeps_audio_duration_with_transition_and_sound_effect(
                 start_seconds=1,
                 duration_seconds=1,
                 incoming_transition="fade",
-                transition_duration_seconds=0.3,
+                transition_duration_seconds=0.5,
                 overlay_text="REVEAL",
             ),
             ProSceneDirection(

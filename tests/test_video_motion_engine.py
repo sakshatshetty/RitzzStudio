@@ -216,18 +216,29 @@ def test_hard_cut_style_preserves_existing_motion_behavior() -> None:
     assert plan.instructions[0].zoom_end == 1.1
 
 
-def test_pro_style_keeps_camera_static_for_directed_transitions() -> None:
+def test_pro_style_adds_gentle_zoom_to_long_sentences() -> None:
+    storyboard = create_storyboard()
+    storyboard.scenes[0].sentence = (
+        "The pirate studies the distant horizon while the ship crosses "
+        "the rough and unpredictable open sea."
+    )
+    storyboard.scenes[2].sentence = (
+        "The crew discovers why this strange tradition became useful "
+        "during long journeys across the ocean."
+    )
     plan = VideoMotionEngine().create_plan(
-        create_storyboard(),
+        storyboard,
         create_assembly_plan(),
         editing_style="pro",
     )
 
     assert [instruction.motion for instruction in plan.instructions] == [
+        "slow_zoom_in",
         "static",
-        "static",
-        "static",
+        "slow_zoom_out",
     ]
+    assert plan.instructions[0].zoom_end == pytest.approx(1.05)
+    assert plan.instructions[2].zoom_start == pytest.approx(1.05)
 
 
 def test_zoom_in_instruction() -> None:
