@@ -173,6 +173,11 @@ def _group_source_scenes(
 
     result = best[0]
     if result is None:
+        narration = " ".join(scene.narration.strip() for scene in scenes)
+        if any(
+            len(sentence.split()) > CREATIVE_PACKAGE_MAX_SCENE_WORDS
+            for sentence in split_narration_sentences(narration)
+        ):
             detail = _first_grouping_failure(
                 scenes,
                 scene_matches,
@@ -186,6 +191,13 @@ def _group_source_scenes(
                 f"{maximum_duration_seconds:.3f}s. {detail} Revise the storyboard "
                 "so every scene ends at a complete sentence boundary."
             )
+        return [
+            (
+                scene.model_copy(update={"narration": scene.narration.strip()}),
+                _scene_ending_boundary(scene.narration) or "clause",
+            )
+            for scene in scenes
+        ]
 
     grouped_scenes: list[tuple[StoryboardScene, str]] = []
     for start_index, end_index, boundary in result[1]:

@@ -247,6 +247,44 @@ def test_groups_phrase_fragments_until_the_sentence_is_complete(tmp_path):
     ]
 
 
+def test_preserves_source_scenes_when_sentence_grouping_is_impossible(tmp_path):
+    project_directory = tmp_path / "project"
+    narration = "First image. Second scene. Final frame."
+    _write_project(project_directory, narration=narration)
+    source_file = project_directory / "storyboard" / "storyboard_source.json"
+    source = json.loads(source_file.read_text(encoding="utf-8"))
+    source["scenes"][0]["narration"] = "First image. Second scene."
+    source["scenes"][1]["narration"] = " Final"
+    source["scenes"][2]["narration"] = " frame."
+    source_file.write_text(json.dumps(source), encoding="utf-8")
+    _set_fragment_start_times(
+        project_directory,
+        [0.0, 6.0, 8.0],
+        audio_duration=12.0,
+    )
+
+    storyboard = build_audio_timed_storyboard(
+        project_directory,
+        "Supplied topic",
+        narration,
+        ProductionConfig(
+            target_duration_seconds=60,
+            minimum_duration_seconds=1,
+            scene_minimum_duration_seconds=1,
+            scene_maximum_duration_seconds=10,
+        ),
+    )
+
+    assert [scene.narration for scene in storyboard.scenes] == [
+        "First image. Second scene.",
+        "Final",
+        "frame.",
+    ]
+    assert [scene.duration_seconds for scene in storyboard.scenes] == pytest.approx(
+        [6.0, 2.0, 4.0]
+    )
+
+
 def test_rejects_a_sentence_over_15_words_when_grouping_fragments(tmp_path):
     project_directory = tmp_path / "project"
     sentence = " ".join(f"word{index}" for index in range(1, 17)) + "."
