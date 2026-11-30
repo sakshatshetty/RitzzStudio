@@ -299,6 +299,7 @@ jobs:
         if: ${{ inputs.mode == 'NEW' || inputs.rerun_from_stage == 'NARRATION' || inputs.rerun_from_stage == 'STORYBOARD' }}
         env:
           RITZZ_PROJECT_ID: ${{ steps.new-project.outputs.project_id || steps.resume-project.outputs.project_id }}
+          RITZZ_EDITING_STYLE: ${{ inputs.editing_style == 'Fast_pace' && 'fast_pace' || '' }}
         run: python scripts/run_storyboard_stage.py
 
       - name: Download and prepare Pro sound-effects library

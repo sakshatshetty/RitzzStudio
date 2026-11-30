@@ -4,7 +4,10 @@ from pathlib import Path
 import pytest
 
 from modules.project.config import ProductionConfig
-from scripts.run_storyboard_stage import build_audio_timed_storyboard
+from scripts.run_storyboard_stage import (
+    _apply_fast_pace_workflow_selection,
+    build_audio_timed_storyboard,
+)
 
 
 def _write_project(
@@ -284,6 +287,29 @@ def test_preserves_source_scenes_when_sentence_grouping_is_impossible(tmp_path):
     assert [scene.duration_seconds for scene in storyboard.scenes] == pytest.approx(
         [6.0, 2.0, 4.0]
     )
+
+
+def test_workflow_fast_pace_selection_overrides_default_project_style(monkeypatch):
+    monkeypatch.setenv("RITZZ_EDITING_STYLE", "fast_pace")
+    config = ProductionConfig(editing_style="hard_cut")
+
+    updated = _apply_fast_pace_workflow_selection(config)
+
+    assert updated.editing_style == "fast_pace"
+    assert config.editing_style == "hard_cut"
+
+
+@pytest.mark.parametrize("editing_style", ["hard_cut", "history", "pro"])
+def test_workflow_selection_does_not_override_other_editing_styles(
+    monkeypatch,
+    editing_style,
+):
+    monkeypatch.setenv("RITZZ_EDITING_STYLE", editing_style)
+    config = ProductionConfig(editing_style=editing_style)
+
+    updated = _apply_fast_pace_workflow_selection(config)
+
+    assert updated is config
 
 
 @pytest.mark.parametrize("editing_style", ["hard_cut", "history", "pro"])
