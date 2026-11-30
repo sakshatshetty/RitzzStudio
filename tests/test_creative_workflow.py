@@ -33,7 +33,8 @@ def test_primary_workflow_uses_supplied_creative_and_gates_private_upload():
 def test_windows_creative_builder_matches_current_wpm_and_scene_limits():
     builder = Path("creative_work.ps1").read_text(encoding="utf-8")
 
-    assert "$storyboard.scenes.Count -gt 249" in builder
+    assert "$storyboard.scenes.Count -gt 249" not in builder
+    assert "$storyboard.scenes.Count -lt 1" in builder
     assert "$sceneWordCount -gt 22" in builder
     assert "170 words per minute" in builder
     assert "$actualWordCount / 22.0" in builder

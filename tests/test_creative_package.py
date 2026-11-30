@@ -645,17 +645,17 @@ def test_rejects_insufficient_storyboard_scene_count_before_creating_project(tmp
     assert not (tmp_path / "projects").exists()
 
 
-def test_accepts_more_than_200_scenes_within_archive_member_limit(tmp_path):
-    archive = tmp_path / "more-than-200-scenes.zip"
+def test_accepts_more_than_249_scenes_and_256_archive_members(tmp_path):
+    archive = tmp_path / "more-than-249-scenes.zip"
     _write_package(
         archive,
-        script=" ".join(["Narration."] * 210),
+        script=" ".join(["Narration."] * 260),
         max_words_per_scene=1,
     )
 
     package = load_creative_package(archive)
 
-    assert len(package.storyboard.scenes) == 210
+    assert len(package.storyboard.scenes) == 260
 
 
 def test_rejects_storyboard_scene_excerpts_over_15_words(tmp_path):

@@ -32,7 +32,6 @@ CREATIVE_PACKAGE_MAX_UNCOMPRESSED_BYTES = 1024 * 1024 * 1024
 CREATIVE_PACKAGE_MAX_TEXT_BYTES = 5 * 1024 * 1024
 CREATIVE_PACKAGE_MAX_THUMBNAIL_BYTES = 25 * 1024 * 1024
 CREATIVE_PACKAGE_MAX_IMAGE_BYTES = 25 * 1024 * 1024
-CREATIVE_PACKAGE_MAX_MEMBERS = 256
 CREATIVE_PACKAGE_MAX_SCENE_WORDS = 15
 CREATIVE_PACKAGE_SCENE_MAXIMUM_DURATION_SECONDS = 10.0
 CREATIVE_PACKAGE_SCENE_MINIMUM_DURATION_SECONDS = 0.0
@@ -44,9 +43,6 @@ _REQUIRED_FILE_FIELDS = (
     "tags_file",
     "thumbnail_file",
     "storyboard_file",
-)
-CREATIVE_PACKAGE_MAX_SCENES = (
-    CREATIVE_PACKAGE_MAX_MEMBERS - len(_REQUIRED_FILE_FIELDS) - 1
 )
 _SCENE_ID_PATTERN = re.compile(r"^scene_[0-9]{3,}$")
 
@@ -67,10 +63,7 @@ class CreativePackageManifest(BaseModel):
     tags_file: str = Field(min_length=1)
     thumbnail_file: str = Field(min_length=1)
     storyboard_file: str = Field(min_length=1)
-    image_files: list[str] = Field(
-        min_length=1,
-        max_length=CREATIVE_PACKAGE_MAX_SCENES,
-    )
+    image_files: list[str] = Field(min_length=1)
 
     @field_validator("project_id")
     @classmethod
@@ -110,10 +103,7 @@ class CreativeStoryboard(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     thumbnail_prompt: str = Field(min_length=10)
-    scenes: list[CreativeStoryboardScene] = Field(
-        min_length=1,
-        max_length=CREATIVE_PACKAGE_MAX_SCENES,
-    )
+    scenes: list[CreativeStoryboardScene] = Field(min_length=1)
 
 
 class CreativePackage(BaseModel):
@@ -597,10 +587,6 @@ def split_narration_sentences(narration: str) -> list[str]:
 
 
 def _validate_zip_members(members: list[zipfile.ZipInfo]) -> None:
-    if len(members) > CREATIVE_PACKAGE_MAX_MEMBERS:
-        raise CreativePackageError(
-            f"Creative package ZIP may contain at most {CREATIVE_PACKAGE_MAX_MEMBERS} entries."
-        )
     expanded_size = 0
     seen_casefolded: set[str] = set()
     for item in members:
