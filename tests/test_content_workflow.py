@@ -121,6 +121,15 @@ def test_history_editing_style_is_persisted(tmp_path):
     assert config["editing_style"] == "history"
 
 
+def test_fast_pace_editing_style_is_persisted(tmp_path):
+    result = workflow(tmp_path, []).run(
+        "Why do owls hunt at night?",
+        editing_style="fast_pace",
+    )
+    config = json.loads((result.project_path / "production_config.json").read_text())
+    assert config["editing_style"] == "fast_pace"
+
+
 def test_duplicate_manual_topic_is_rejected(tmp_path):
     events = []
     workflow(tmp_path, events).run("Why do cats purr?")

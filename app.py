@@ -200,11 +200,16 @@ def main() -> None:
     print("\nEditing style:")
     print("1. Hard cut — current edit setting (default)")
     print("2. History — occasional slow zoom in/out on long narration scenes; hard cuts remain")
+    print("3. Fast_pace — static hard cuts at each scene's first spoken word")
     editing_choice = input("> ").strip() or "1"
-    if editing_choice not in {"1", "2"}:
+    if editing_choice not in {"1", "2", "3"}:
         print("Invalid editing style selection.")
         return
-    editing_style = "history" if editing_choice == "2" else "hard_cut"
+    editing_style = {
+        "1": "hard_cut",
+        "2": "history",
+        "3": "fast_pace",
+    }[editing_choice]
 
     try:
         result = ContentWorkflow(Path(PROJECTS_DIR)).run(

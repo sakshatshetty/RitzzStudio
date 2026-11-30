@@ -30,6 +30,22 @@ def test_primary_workflow_uses_supplied_creative_and_gates_private_upload():
     assert "run_creative_research.py" not in workflow
 
 
+def test_fast_pace_is_available_and_mapped_in_all_production_workflows():
+    workflow_paths = [
+        Path(".github/workflows/ritzz-creative-production.yml"),
+        Path(".github/workflows/ritzz-creative-production-v2.yml"),
+        Path(".github/workflows/ritzz-pipeline.yml"),
+    ]
+
+    for path in workflow_paths:
+        workflow = path.read_text(encoding="utf-8")
+        assert "- Fast_pace" in workflow
+        assert (
+            "inputs.editing_style == 'Fast_pace' && 'fast_pace'"
+            in workflow
+        )
+
+
 def test_windows_creative_builder_matches_current_wpm_and_scene_limits():
     builder = Path("creative_work.ps1").read_text(encoding="utf-8")
 

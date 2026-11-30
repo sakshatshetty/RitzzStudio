@@ -124,6 +124,12 @@ zoom-outs only to scenes with at least 12 narration words. Other scenes remain
 static, and all scene changes remain hard cuts. These two modes do not download
 or use the Pro sound-effects library.
 
+Choose **Fast_pace** to hard-cut to every storyboard scene at the first spoken
+word of that scene's narration excerpt, including excerpts that begin
+mid-sentence. The image holds until the next scene's aligned start; holds are
+not clamped to a minimum or maximum duration, and there is no scene-count cap.
+Actual audio timing still requires each hold to be positive.
+
 Choose **Pro** to run the deterministic Python editing director immediately
 before FFmpeg rendering. It reads the audio-timed storyboard and render timeline,
 adds short dissolves at section changes (or every eight scenes when no authored

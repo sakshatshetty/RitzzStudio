@@ -54,13 +54,14 @@ on:
         type: number
         default: 8
       editing_style:
-        description: Hard cut uses cuts; History adds slow zooms; Pro adds directed transitions, overlays, and sound effects
+        description: Hard cut keeps the current edit; History adds slow zooms; Pro adds directed edits; Fast_pace cuts at each scene's first spoken word
         required: true
         type: choice
         options:
           - Hard cut
           - History
           - Pro
+          - Fast_pace
         default: Hard cut
 
 permissions:
@@ -1217,7 +1218,7 @@ jobs:
         shell: bash
         env:
           RITZZ_PROJECT_ID: ${{ steps.project.outputs.project_id }}
-          RITZZ_EDITING_STYLE: ${{ inputs.editing_style == 'History' && 'history' || inputs.editing_style == 'Pro' && 'pro' || 'hard_cut' }}
+          RITZZ_EDITING_STYLE: ${{ inputs.editing_style == 'History' && 'history' || inputs.editing_style == 'Pro' && 'pro' || inputs.editing_style == 'Fast_pace' && 'fast_pace' || 'hard_cut' }}
           RITZZ_PRO_SOUND_EFFECTS_DIR: ${{ inputs.editing_style == 'Pro' && '.pipeline-artifacts/pro-sound-effects' || '' }}
         run: |
           set -euo pipefail

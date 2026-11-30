@@ -216,6 +216,46 @@ def test_hard_cut_style_preserves_existing_motion_behavior() -> None:
     assert plan.instructions[0].zoom_end == 1.1
 
 
+def test_fast_pace_uses_static_scene_start_cuts_without_duration_clamps() -> None:
+    assembly_plan = create_assembly_plan()
+    assembly_plan = assembly_plan.model_copy(
+        update={
+            "clips": [
+                assembly_plan.clips[0].model_copy(
+                    update={"start_seconds": 0.0, "duration_seconds": 0.2}
+                ),
+                assembly_plan.clips[1].model_copy(
+                    update={"start_seconds": 0.2, "duration_seconds": 0.1}
+                ),
+                assembly_plan.clips[2].model_copy(
+                    update={"start_seconds": 0.3, "duration_seconds": 32.2}
+                ),
+            ]
+        }
+    )
+    plan = VideoMotionEngine().create_plan(
+        create_storyboard(),
+        assembly_plan,
+        editing_style="fast_pace",
+    )
+
+    assert [instruction.motion for instruction in plan.instructions] == [
+        "static",
+        "static",
+        "static",
+    ]
+    assert [instruction.start_seconds for instruction in plan.instructions] == [
+        0.0,
+        0.2,
+        0.3,
+    ]
+    assert [instruction.duration_seconds for instruction in plan.instructions] == [
+        0.2,
+        0.1,
+        32.2,
+    ]
+
+
 def test_pro_style_adds_gentle_zoom_to_long_sentences() -> None:
     storyboard = create_storyboard()
     storyboard.scenes[0].sentence = (

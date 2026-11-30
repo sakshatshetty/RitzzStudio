@@ -167,6 +167,8 @@ def main() -> int:
         editing_style = "hard_cut"
     elif requested_editing_style == "pro":
         editing_style = "pro"
+    elif requested_editing_style == "fast_pace":
+        editing_style = "fast_pace"
     else:
         raise ValueError(f"Unsupported editing style: {requested_editing_style}")
     sound_effects_directory = os.environ.get("RITZZ_PRO_SOUND_EFFECTS_DIR")
