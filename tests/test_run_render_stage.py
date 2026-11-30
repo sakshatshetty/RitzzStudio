@@ -168,7 +168,10 @@ def test_supplied_thumbnail_is_copied_exactly_without_generation(
     assert result.read_bytes() == source.read_bytes()
 
 
-def test_main_generates_thumbnail_after_successful_render(tmp_path, monkeypatch):
+@pytest.mark.parametrize("requested_style", ["history", "fast_pace"])
+def test_main_generates_thumbnail_after_successful_render(
+    tmp_path, monkeypatch, requested_style
+):
     monkeypatch.chdir(tmp_path)
     project_manager = ProjectManager(tmp_path / "projects")
     project = project_manager.create_project("Thumbnail generation test")
@@ -208,7 +211,7 @@ def test_main_generates_thumbnail_after_successful_render(tmp_path, monkeypatch)
         encoding="utf-8",
     )
     monkeypatch.setenv("RITZZ_PROJECT_ID", project.project_id)
-    monkeypatch.setenv("RITZZ_EDITING_STYLE", "history")
+    monkeypatch.setenv("RITZZ_EDITING_STYLE", requested_style)
 
     class FakePipeline:
         def __init__(self, **_kwargs):
@@ -218,7 +221,7 @@ def test_main_generates_thumbnail_after_successful_render(tmp_path, monkeypatch)
 
         def create_request(self, **kwargs):
             assert kwargs["enable_image_ai_qa"] is False
-            assert kwargs["editing_style"] == "history"
+            assert kwargs["editing_style"] == requested_style
             assert kwargs["require_no_editorial_text"] is False
             return object()
 

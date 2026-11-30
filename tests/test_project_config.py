@@ -45,6 +45,10 @@ def test_production_config_rejects_unsupported_smallest_model():
         ProductionConfig.model_validate({"smallest_model": "lightning_v3.0"})
 
 
+def test_production_config_accepts_fast_pace_editing_style():
+    assert ProductionConfig(editing_style="fast_pace").editing_style == "fast_pace"
+
+
 def test_production_config_derives_minimum_words_from_duration():
     config = ProductionConfig(target_duration_seconds=360, minimum_duration_seconds=300)
     assert config.words_per_minute == 170

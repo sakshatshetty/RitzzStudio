@@ -105,7 +105,7 @@ class VideoMotionEngine:
                 "the assembly plan topic."
             )
 
-        if editing_style not in {"hard_cut", "history", "pro"}:
+        if editing_style not in {"hard_cut", "history", "pro", "fast_pace"}:
             raise ValueError(f"Unsupported editing style: {editing_style}")
 
         if len(storyboard.scenes) != len(
@@ -132,7 +132,9 @@ class VideoMotionEngine:
                 )
 
             motion = scene.camera_motion
-            if editing_style in {"history", "pro"}:
+            if editing_style == "fast_pace":
+                motion = "static"
+            elif editing_style in {"history", "pro"}:
                 sentence_text = scene.sentence.strip() or scene.narration.strip()
                 if len(sentence_text.split()) >= 12:
                     motion = (
