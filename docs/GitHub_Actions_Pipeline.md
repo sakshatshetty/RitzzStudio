@@ -73,10 +73,9 @@ longer than 10 seconds. When the supplied storyboard cannot follow sentence
 boundaries within the maximum timing limit, the stage stops and asks for
 revision instead of cutting through a sentence. Resumed creative packages are
 updated to the same timing policy when the storyboard stage is rerun.
-The former
-200-scene limit is removed; package imports still allow at most 249 scene images
-because the ZIP is limited to 256 members and seven members are required for
-the project manifest and creative inputs.
+The former 200-scene and 249-scene limits are removed. Scene count is not capped
+by the ZIP member count; package size remains subject to the 1 GiB archive and
+expanded-size safeguards.
 
 The Windows launchers and scripts are versioned in the repository:
 `creative_package.bat`, `creative_work.bat` / `creative_work.ps1`,
@@ -274,9 +273,9 @@ thumbnail assets, the storyboard JSON, and every PNG referenced in
 Storyboard scene excerpts must reproduce the supplied script exactly in order
 when normalized for whitespace and punctuation. Each image is a readable
 RGB/RGBA 1536×864 PNG named for its scene ID. The thumbnail must be a readable
-RGB/RGBA PNG, at least 1280×720 and 16:9 (allowing one-pixel rounding). The
-storyboard supports up to 249 scene images within the 256-member ZIP limit.
-The release ZIP and its total expanded contents are each limited to 1 GiB.
+RGB/RGBA PNG, at least 1280×720 and 16:9 (allowing one-pixel rounding). There is
+no fixed scene-image or ZIP-member-count limit. The release ZIP and its total
+expanded contents are each limited to 1 GiB.
 This keeps packages below GitHub's 2 GiB per-release-asset limit while
 accommodating full-resolution scene images. Image semantic relevance remains
 a human-review responsibility.

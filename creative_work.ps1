@@ -308,8 +308,8 @@ try {
     catch {
         throw "The '#Storyboard' section must contain valid JSON: $($_.Exception.Message)"
     }
-    if ($null -eq $storyboard.scenes -or $storyboard.scenes.Count -lt 1 -or $storyboard.scenes.Count -gt 249) {
-        throw 'The Storyboard JSON must contain between 1 and 249 scenes (the ZIP supports up to 256 members).'
+    if ($null -eq $storyboard.scenes -or $storyboard.scenes.Count -lt 1) {
+        throw 'The Storyboard JSON must contain at least one scene.'
     }
     if ([string]::IsNullOrWhiteSpace([string]$storyboard.thumbnail_prompt)) {
         throw 'The Storyboard JSON must include a Flow-ready thumbnail_prompt.'
