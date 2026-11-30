@@ -105,6 +105,7 @@ def _group_source_scenes(
     *,
     maximum_duration_seconds: float,
     target_duration_seconds: float,
+    preserve_source_scenes_on_grouping_failure: bool = False,
 ) -> list[tuple[StoryboardScene, str]]:
     if len(scenes) != len(scene_matches):
         raise ValueError("Source scene matches do not cover the complete storyboard.")
@@ -173,6 +174,21 @@ def _group_source_scenes(
 
     result = best[0]
     if result is None:
+        if not preserve_source_scenes_on_grouping_failure:
+            detail = _first_grouping_failure(
+                scenes,
+                scene_matches,
+                audio_duration_seconds,
+                maximum_duration_seconds=maximum_duration_seconds,
+            )
+            raise ValueError(
+                "Could not map the supplied storyboard to one sentence per visual "
+                "scene (except a pair of one-word sentences) "
+                f"with positive holds no longer than "
+                f"{maximum_duration_seconds:.3f}s. {detail} Revise the storyboard "
+                "so every scene ends at a complete sentence boundary."
+            )
+
         narration = " ".join(scene.narration.strip() for scene in scenes)
         if any(
             len(sentence.split()) > CREATIVE_PACKAGE_MAX_SCENE_WORDS
@@ -347,6 +363,9 @@ def build_audio_timed_storyboard(
         alignment.audio_duration_seconds,
         maximum_duration_seconds=production_config.scene_maximum_duration_seconds,
         target_duration_seconds=TARGET_SCENE_DURATION_SECONDS,
+        preserve_source_scenes_on_grouping_failure=(
+            production_config.editing_style == "fast_pace"
+        ),
     )
     grouped_storyboard = source_storyboard.model_copy(
         update={"scenes": [scene for scene, _ in grouped_scenes]}
