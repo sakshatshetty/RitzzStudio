@@ -442,6 +442,14 @@ def build_audio_timed_storyboard(
     return result
 
 
+def _apply_fast_pace_workflow_selection(
+    production_config: ProductionConfig,
+) -> ProductionConfig:
+    if os.environ.get("RITZZ_EDITING_STYLE") != "fast_pace":
+        return production_config
+    return production_config.model_copy(update={"editing_style": "fast_pace"})
+
+
 def main() -> int:
     project_id = os.environ["RITZZ_PROJECT_ID"]
     project_manager = ProjectManager(Path("projects"))
@@ -456,6 +464,7 @@ def main() -> int:
     production_config = ProductionConfig.model_validate_json(
         config_file.read_text(encoding="utf-8")
     )
+    production_config = _apply_fast_pace_workflow_selection(production_config)
     build_audio_timed_storyboard(
         project_directory,
         project.title,

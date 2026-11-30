@@ -1870,6 +1870,7 @@ jobs:
         shell: bash
         env:
           RITZZ_PROJECT_ID: ${{ steps.project.outputs.project_id }}
+          RITZZ_EDITING_STYLE: ${{ inputs.editing_style == 'Fast_pace' && 'fast_pace' || '' }}
         run: |
           set -euo pipefail
           stage=storyboard_generation
