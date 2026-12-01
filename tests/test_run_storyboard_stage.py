@@ -14,6 +14,7 @@ def _write_project(
     project_directory: Path,
     *,
     narration: str = "First image. Second scene. Last image.",
+    scene_narrations: list[str] | None = None,
 ) -> None:
     storyboard_directory = project_directory / "storyboard"
     voice_directory = project_directory / "voice"
@@ -21,7 +22,7 @@ def _write_project(
     storyboard_directory.mkdir(parents=True)
     voice_directory.mkdir()
     image_directory.mkdir()
-    sections = ["First image.", "Second scene.", "Last image."]
+    sections = scene_narrations or ["First image.", "Second scene.", "Last image."]
     scenes = [
         {
             "scene_id": f"scene_{index:03}",
@@ -286,6 +287,79 @@ def test_preserves_source_scenes_when_sentence_grouping_is_impossible(tmp_path):
     ]
     assert [scene.duration_seconds for scene in storyboard.scenes] == pytest.approx(
         [6.0, 2.0, 4.0]
+    )
+
+
+def test_fast_pace_keeps_every_scene_when_normal_grouping_would_combine_them(
+    tmp_path,
+):
+    project_directory = tmp_path / "project"
+    sentence_fragments = []
+    for sentence_index in range(34):
+        words = [
+            f"beat{sentence_index}word{word_index}"
+            for word_index in range(10)
+        ]
+        sentence_fragments.extend(
+            word + ("." if word_index == 9 else "")
+            for word_index, word in enumerate(words)
+        )
+    sentence_fragments.append("Final.")
+    narration = " ".join(sentence_fragments)
+    _write_project(
+        project_directory,
+        narration=narration,
+        scene_narrations=sentence_fragments,
+    )
+    _set_fragment_start_times(
+        project_directory,
+        [index * 0.5 for index in range(len(sentence_fragments))],
+        audio_duration=170.5,
+    )
+
+    storyboard = build_audio_timed_storyboard(
+        project_directory,
+        "Supplied topic",
+        narration,
+        ProductionConfig(
+            editing_style="fast_pace",
+            target_duration_seconds=171,
+            minimum_duration_seconds=1,
+            scene_minimum_duration_seconds=0,
+            scene_maximum_duration_seconds=10,
+        ),
+    )
+
+    assert len(storyboard.scenes) == 341
+    assert storyboard.scenes[0].scene_id == "scene_001"
+    assert storyboard.scenes[-1].scene_id == "scene_341"
+
+
+def test_fast_pace_does_not_enforce_the_normal_maximum_hold(tmp_path):
+    project_directory = tmp_path / "project"
+    _write_project(project_directory)
+    _set_scene_start_times(
+        project_directory,
+        second_scene_start=9.0,
+        third_scene_start=11.0,
+        audio_duration=15.0,
+    )
+
+    storyboard = build_audio_timed_storyboard(
+        project_directory,
+        "Supplied topic",
+        "First image. Second scene. Last image.",
+        ProductionConfig(
+            editing_style="fast_pace",
+            target_duration_seconds=60,
+            minimum_duration_seconds=1,
+            scene_minimum_duration_seconds=0,
+            scene_maximum_duration_seconds=6,
+        ),
+    )
+
+    assert [scene.duration_seconds for scene in storyboard.scenes] == pytest.approx(
+        [9.0, 2.0, 4.0]
     )
 
 
