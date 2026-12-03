@@ -510,8 +510,15 @@ Private Upload Approval** from `main` with the *polish* run ID as
 The saved technical QA result is from the original render; the polish run only
 re-checks duration, resolution, H.264/yuv420p and audio.
 
-Inputs: `source_run_id`, `subtitles` (auto/on/off), `grade_preset`, optional
-`name_fixes` (`Misheard=Correct,...`) and `exclude_names`. Dependencies live in
+Inputs: `source_run_id`; `editorial_style` (V1 handwritten + underline, V2
+highlighter marker, V3 sticker pop, V4 label tape); `subtitle_style` (V1 classic,
+V2 karaoke, V3 pop, V4 cinematic; V2 to V4 show each word as it is spoken);
+`subtitles` (auto/on/off); `grade_preset`; `grade_strength` (use 0.5 for flat
+white-background stickman videos); optional `name_fixes`
+(`Misheard=Correct,...`) and `exclude_names`. Editorial text is always upper-case
+and large; no run of 3 consecutive scenes is left without an editorial; and every
+item of a spoken list gets its own callout. Fonts are bundled in
+`tools/video_polish/fonts/` (OFL and Apache licences included). Dependencies live in
 `requirements-polish.txt`, separate from `requirements.txt`.
 
 ### Polish sound-effects release

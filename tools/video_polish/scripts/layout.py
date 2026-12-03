@@ -22,8 +22,11 @@ def importance(frame, work_w=320, caption_frac=0.23):
         thr = max(0.05, float(np.percentile(dens, 58))); m = dens > thr
         m = cv2.dilate(m.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0
     else:
-        lab = cv2.cvtColor(sm, cv2.COLOR_BGR2LAB).astype(np.float32); big = cv2.GaussianBlur(lab, (0, 0), ww*0.22)
-        m1 = np.linalg.norm(lab-big, axis=2) > 14
+        lab = cv2.cvtColor(cv2.GaussianBlur(sm, (0, 0), 1.0), cv2.COLOR_BGR2LAB).astype(np.float32)
+        q = (lab//8).astype(np.int32); key = q[..., 0]*10000+q[..., 1]*100+q[..., 2]; vals, cnt = np.unique(key, return_counts=True); mode = vals[cnt.argmax()]
+        bgc = lab[key == mode].mean(0); de = np.linalg.norm(lab-bgc, axis=2); bgfrac = float((de < 9).mean())
+        if bgfrac >= 0.22: m1 = de > 13         # a plain background colour (flat illustrations): anything that is not background is content
+        else: big = cv2.GaussianBlur(lab, (0, 0), ww*0.22); m1 = np.linalg.norm(lab-big, axis=2) > 14   # no dominant background: local contrast
         k = max(3, ww//28); m2 = cv2.morphologyEx(cv2.dilate(ed.astype(np.uint8), np.ones((k, k), np.uint8)), cv2.MORPH_CLOSE, np.ones((k*2+1, k*2+1), np.uint8)) > 0
         m = cv2.morphologyEx((m1 | m2).astype(np.uint8), cv2.MORPH_OPEN, np.ones((3, 3), np.uint8)) > 0
     gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY); sc = ww/w

@@ -21,6 +21,10 @@ def test_polish_workflow_feeds_from_v2_run_and_never_uploads_to_youtube():
 
     assert inputs["source_run_id"]["required"] is True
     assert inputs["subtitles"]["options"] == ["auto", "on", "off"]
+    assert [o[:2] for o in inputs["editorial_style"]["options"]] == ["V1", "V2", "V3", "V4"]
+    assert [o[:2] for o in inputs["subtitle_style"]["options"]] == ["V1", "V2", "V3", "V4"]
+    assert inputs["editorial_style"]["default"].startswith("V1")
+    assert "--editorial-style" in text and "--subtitle-style" in text
     assert workflow["permissions"] == {"actions": "read", "contents": "read"}
     assert "RITZZ Creative Package Production_V2" in text
     assert "ritzz-creative-production-" in text
@@ -33,7 +37,7 @@ def test_polish_workflow_feeds_from_v2_run_and_never_uploads_to_youtube():
     required = [
         "Validate inputs and the source run",
         "Download and restore the V2 project checkpoint",
-        "Prepare handwriting font and sound effects",
+        "Prepare sound effects",
         "Polish the video",
         "Verify the polished video",
         "Save the polished video into a new project checkpoint",

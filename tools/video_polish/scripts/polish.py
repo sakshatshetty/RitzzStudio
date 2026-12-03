@@ -11,9 +11,9 @@ import events as EV, layout as LY, handwriting as HW, sfx as SF, grade as GR, su
 ap = argparse.ArgumentParser(); ap.add_argument('inp'); ap.add_argument('out'); ap.add_argument('--preset', default='warm_cinematic', choices=list(GR.PRESETS))
 ap.add_argument('--places'); ap.add_argument('--exclude', default=''); ap.add_argument('--sfx-dir'); ap.add_argument('--no-editorial', action='store_true'); ap.add_argument('--no-sfx', action='store_true')
 ap.add_argument('--no-grade', action='store_true'); ap.add_argument('--analyze-only', action='store_true'); ap.add_argument('--start', type=float, default=0); ap.add_argument('--duration', type=float)
-ap.add_argument('--words'); ap.add_argument('--strength', type=float, default=1.0); ap.add_argument('--font'); ap.add_argument('--workdir'); ap.add_argument('--min-gap', type=float, default=3.5)
-ap.add_argument('--font-frac', type=float, default=0.11, help='editorial font height as a fraction of video height'); ap.add_argument('--key-gap', type=float, default=8.0, help='min seconds between an other-information editorial and any other editorial'); ap.add_argument('--no-key', action='store_true', help='numbers and places only'); ap.add_argument('--keywords', help='file with extra key phrases (one per line) that deserve a callout'); ap.add_argument('--no-clicks', action='store_true', help='no click sound on image changes'); ap.add_argument('--click-prob', type=float, default=0.3, help='chance that an image change gets a click (random subset)'); ap.add_argument('--grain', type=float, default=0.5, help='film grain amount 0..1 (0 = off)'); ap.add_argument('--crf', type=int, default=20); ap.add_argument('--max-mbps', type=float, help='video bitrate ceiling (default scales with resolution: 8 Mbps at 1080p)'); ap.add_argument('--subtitles', default='off', choices=['off', 'auto', 'on'], help='burn in English subtitles (auto = skip if captions are already burned in)'); ap.add_argument('--sub-font'); ap.add_argument('--srt-only', action='store_true', help='write the .srt but do not burn subtitles'); ap.add_argument('--fix', default='', help='misheard words: "Humpy=Hampi,Talikot=Talikota"'); ap.add_argument('--events', help='use/edit an existing events.json (skip detection and placement)')
-ap.add_argument('--click-every', default='3,4', help='mouse click on every Nth image change, N random in this range'); ap.add_argument('--scene-every', default='3,4', help='add an editorial when this many consecutive scenes have none (random in range)'); ap.add_argument('--no-lists', action='store_true', help='do not add one editorial per list item')
+ap.add_argument('--words'); ap.add_argument('--strength', type=float, default=1.0); ap.add_argument('--font'); ap.add_argument('--workdir'); ap.add_argument('--min-gap', type=float, default=1.2)
+ap.add_argument('--font-frac', type=float, default=0.16, help='editorial font height as a fraction of video height'); ap.add_argument('--key-gap', type=float, default=8.0, help='min seconds between an other-information editorial and any other editorial'); ap.add_argument('--no-key', action='store_true', help='numbers and places only'); ap.add_argument('--keywords', help='file with extra key phrases (one per line) that deserve a callout'); ap.add_argument('--no-clicks', action='store_true', help='no click sound on image changes'); ap.add_argument('--click-prob', type=float, default=0.3, help='chance that an image change gets a click (random subset)'); ap.add_argument('--grain', type=float, default=0.5, help='film grain amount 0..1 (0 = off)'); ap.add_argument('--crf', type=int, default=20); ap.add_argument('--max-mbps', type=float, help='video bitrate ceiling (default scales with resolution: 8 Mbps at 1080p)'); ap.add_argument('--subtitles', default='off', choices=['off', 'auto', 'on'], help='burn in English subtitles (auto = skip if captions are already burned in)'); ap.add_argument('--sub-font'); ap.add_argument('--srt-only', action='store_true', help='write the .srt but do not burn subtitles'); ap.add_argument('--fix', default='', help='misheard words: "Humpy=Hampi,Talikot=Talikota"'); ap.add_argument('--events', help='use/edit an existing events.json (skip detection and placement)')
+ap.add_argument('--click-every', default='3,4', help='mouse click on every Nth image change, N random in this range'); ap.add_argument('--scene-every', default='3', help='no run of this many consecutive scenes may be without an editorial'); ap.add_argument('--editorial-style', default='v1', choices=['v1', 'v2', 'v3', 'v4'], help='v1 handwritten+underline, v2 highlighter marker, v3 sticker pop, v4 label tape'); ap.add_argument('--subtitle-style', default='v1', choices=['v1', 'v2', 'v3', 'v4'], help='v1 classic, v2 karaoke (spoken word in yellow), v3 pop (3 words, caps), v4 cinematic (gold serif, words fade in)'); ap.add_argument('--no-lists', action='store_true', help='do not add one editorial per list item')
 a = ap.parse_args()
 work = a.workdir or os.path.splitext(a.out)[0]+'_work'; os.makedirs(work, exist_ok=True)
 def sh(cmd): return subprocess.run(cmd, check=True, capture_output=True, text=True)
@@ -37,6 +37,11 @@ for k, v in fixes.items():   # single words or multi-word phrases ("Vijay Nagar=
         if [_norm(w['word']) for w in words[i:i+len(key)]] == key:
             punct = re.sub(r'[\w\s]', '', words[i+len(key)-1]['word']); words[i]['word'] = v+punct; words[i]['end'] = words[i+len(key)-1]['end']; del words[i+1:i+len(key)]
         i += 1
+i = 0
+while i < len(words)-1:    # speech recognisers sometimes split '1,100' into '1' ',100'
+    if re.fullmatch(r'\d+', words[i]['word'].strip(' ,.')) and re.match(r'^,\d{3}', words[i+1]['word'].strip()):
+        words[i]['word'] = words[i]['word'].strip()+words[i+1]['word'].strip(); words[i]['end'] = words[i+1]['end']; del words[i+1]
+    else: i += 1
 words = [w for w in words if start-1 <= w['start'] <= start+dur+1]
 # ---------- 1b. subtitles ----------
 subs = None; srt_path = os.path.splitext(a.out)[0]+'.srt'
@@ -46,7 +51,7 @@ if a.subtitles != 'off' or a.srt_only:
     if a.subtitles == 'auto':
         tm = [(w['start']+w['end'])/2 for w in words if start <= w['start'] <= start+dur][::max(1, len(words)//25)][:25]; already = SB.has_burned_captions(cap, W, H, tm)
         print('  burned-in captions already present: skipping burn-in' if already else '  no burned-in captions detected: burning in')
-    if not a.srt_only and not already: subs = SB.Subs(chunks, W, H, a.sub_font)
+    if not a.srt_only and not already: subs = SB.make_subs(a.subtitle_style, chunks, [w for w in words if start <= w['start'] <= start+dur], W, H, a.sub_font)
 # ---------- 1c. scene cuts (image changes) ----------
 cf = os.path.join(work, 'cuts.json')
 if os.path.exists(cf) and not a.start and not a.duration: cuts = json.load(open(cf))
@@ -55,48 +60,76 @@ else:
     cuts = [float(m)+start for m in re.findall(r'pts_time:([\d.]+)', r.stdout+r.stderr)]; json.dump(cuts, open(cf, 'w'))
 print(f'scenes: {len(cuts)+1} (image changes: {len(cuts)})')
 # ---------- 2. events + safe placement ----------
-ef = os.path.join(work, 'events.json'); placed = []; skipped = []
+ef = os.path.join(work, 'events.json'); placed = []; skipped = []; EDSTYLE = a.editorial_style
+def mk_editorial(rec, i=0, wrap=None):
+    return HW.Editorial(rec['text'], rec.get('style', 'v1'), rec['font_px'], rec['max_w'], tuple(rec['ink']), tuple(rec['under']), rec['angle'], seed=rec.get('seed', i), font_path=a.font, wrap=rec.get('wrap', False) if wrap is None else wrap)
 if a.events: placed = json.load(open(a.events))['placed']
 elif not a.no_editorial:
-    extra = [l.strip() for l in open(a.places, encoding='utf8')] if a.places else []
-    evs = [e for e in EV.extract(words, extra, [x.strip() for x in a.exclude.split(',') if x.strip()], a.min_gap)]
-    exl = [x.strip() for x in a.exclude.split(',') if x.strip()]
+    extra = [l.strip() for l in open(a.places, encoding='utf8')] if a.places else []; exl = [x.strip() for x in a.exclude.split(',') if x.strip()]
+    evs = [e for e in EV.extract(words, extra, exl, a.min_gap) if start <= e['t0'] <= start+dur]
+    for e in evs: e['score'] = 10 if e['kind'] == 'number' else 8
     if not a.no_lists:
-        lst = EV.extract_lists(words, exl); lst = [l for l in lst if start <= l['t0'] <= start+dur and not any(abs(l['t0']-e['t0']) < 0.6 for e in evs)]
-        evs = sorted(evs+lst, key=lambda e: e['t0']); print(f'list items added: {len(lst)}')
-    if not a.no_key:
-        kwl = [l.strip() for l in open(a.keywords, encoding='utf8') if l.strip()] if a.keywords else []
-        cands = EV.extract_keys(words, extra, exl, kwl)
-        for c in cands: c['score'] = 3
-        cands += EV.extract_important(words, extra, exl)
-        ev_n = tuple(int(x) for x in a.scene_every.split(',')); ev_n = (ev_n[0], ev_n[-1])
-        evs, added = EV.scene_fill(evs, [c for c in cands if start <= c['t0'] <= start+dur], cuts, start, start+dur, ev_n); print(f'scene-fill callouts added: {added} (one per every {ev_n[0]}-{ev_n[1]} scenes without an editorial)')
-    font = HW.find_font(a.font); fpx = H*a.font_frac; used = []   # (t0,t1,box)
-    for e in evs:
-        t0 = max(start, e['t0']-0.1); t1 = min(start+dur, max(e['t1']+1.5, t0+2.0), t0+(3.0 if e.get('list') else 4.2))
-        if t1-t0 < 1.0: continue
+        lst = [l for l in EV.extract_lists(words, exl) if start <= l['t0'] <= start+dur and not any(abs(l['t0']-e['t0']) < 0.5 for e in evs)]
+        evs = sorted(evs+lst, key=lambda e: e['t0']); print(f'list items: {len(lst)}')
+    kwl = [l.strip() for l in open(a.keywords, encoding='utf8') if l.strip()] if a.keywords else []
+    pool = [] if a.no_key else EV.extract_keys(words, extra, exl, kwl)
+    for c in pool: c['score'] = 6
+    if not a.no_key: pool += [c for c in EV.extract_important(words, extra, exl) if start <= c['t0'] <= start+dur]
+    scenes = EV.scene_bounds(cuts, start, start+dur); cut_arr = np.array(sorted(cuts)); fpx0 = H*a.font_frac; used = []
+    def try_place(e):
+        """place one editorial inside its own scene (never crossing an image change); returns a record or None."""
+        k = int(np.searchsorted(cut_arr, e['t0']+0.05)); scene_end = float(cut_arr[k]) if k < len(cut_arr) else start+dur
+        scene_end = min(scene_end, start+dur); t0 = max(start, e['t0']-0.1); t1 = min(scene_end-0.08, max(e['t1']+1.4, t0+2.2), t0+4.0) if 'show_until' not in e else min(scene_end-0.08, max(e['show_until'], t0+0.8))
+        if t1-t0 < (0.7 if 'show_until' in e else 0.9): return None
         frames = []
-        for tt in np.linspace(t0, t1, 6):
+        for tt in np.linspace(t0, max(t0, t1-0.05), 4):
             cap.set(cv2.CAP_PROP_POS_MSEC, tt*1000); ok, fr = cap.read()
             if ok: frames.append(fr)
-        if not frames: continue
-        mask = LY.window_mask(frames); done = None
-        for sc in (1.0, 0.88, 0.76):
-            bw, bh = LY.text_box_size(e['text'], fpx*sc, font)
-            avoid = [b for (u0, u1, b) in used if u0 < t1 and u1 > t0]
-            pos = LY.place(mask, bw*1.12, bh*1.12, W, H, avoid=avoid, max_overlap=0.012)
-            if pos: done = (sc, bw, bh, pos); break
-        if not done: skipped.append(dict(e, reason='no safe space (faces/diagram/caption)')); continue
-        sc, bw, bh, (x, y, ov) = done
+        if not frames: return None
+        mask = LY.window_mask(frames); avoid = [bx for (u0, u1, bx, _r) in used if u0 < t1 and u1 > t0+0.4]; priority = e.get('score', 0) >= 5
+        for tol in ((0.012, 0.03, 0.06) if priority else (0.012, 0.03)):
+            pos = None
+            for sc, wrap in ((1.0, False), (0.86, False), (0.86, True), (0.74, False), (0.74, True), (0.63, True), (0.54, True), (0.46, True)):
+                if wrap and ' ' not in e['text'].strip(): continue
+                ed = mk_editorial(dict(text=e['text'], style=EDSTYLE, font_px=fpx0*sc, max_w=int(W*0.62), ink=(255, 255, 255), under=(255, 179, 71), angle=0.0, seed=0), wrap=wrap)
+                bw, bh = ed.box; pos = LY.place(mask, bw*1.12, bh*1.12, W, H, avoid=avoid, max_overlap=tol)
+                if pos: break
+            if pos: break
+        if not pos: return None
+        x, y, ov = pos
         lum = float(np.mean([cv2.cvtColor(f[y:y+bh, x:x+bw], cv2.COLOR_BGR2GRAY).mean() for f in frames if f[y:y+bh, x:x+bw].size]))/255
         dark_bg = lum < 0.45; ink = (255, 244, 220) if dark_bg else (42, 26, 16); under = (255, 179, 71) if dark_bg else (200, 64, 42)
-        ang = random.Random(hash(e['text']) & 0xffff).uniform(-2.2, 2.2)
-        rec = dict(kind=e['kind'], text=e['text'], t0=round(t0, 2), t1=round(t1, 2), x=x, y=y, w=bw, h=bh, font_px=round(fpx*sc, 1), ink=ink, under=under, angle=round(ang, 2), overlap=round(ov, 4))
-        placed.append(rec); used.append((t0, t1, (x, y, x+int(bw*1.12), y+int(bh*1.12))))
+        ang = random.Random(hash(e['text']) & 0xffff).uniform(-2.2, 2.2) if EDSTYLE != 'v4' else random.Random(hash(e['text']) & 0xffff).uniform(-1.2, 1.2)
+        rec = dict(kind=e['kind'], text=e['text'].upper(), style=EDSTYLE, t0=round(t0, 2), t1=round(t1, 2), x=x, y=y, w=bw, h=bh, font_px=round(fpx0*sc, 1), wrap=bool(wrap), max_w=int(W*0.62), ink=ink, under=under, angle=round(ang, 2), overlap=round(ov, 4), seed=len(placed))
+        for k_, (u0, u1, bx, r_) in enumerate(used):          # an earlier callout still fading out when this one starts: end it now
+            if u0 < t0 < u1 and u1-t0 <= 0.4 and t0-u0 >= 0.5: used[k_] = (u0, t0, bx, r_); r_['t1'] = round(t0, 2)
+        used.append((t0, t1, (x, y, x+int(bw*1.12), y+int(bh*1.12)), rec)); return rec
+    for e in evs:
+        r = try_place(e)
+        if r: placed.append(r)
+        else: skipped.append(dict(e, reason='no safe space (faces/diagram/caption) or too close to an image change'))
+    # coverage: no run of `--scene-every` consecutive scenes may be without an editorial
+    gap = int(a.scene_every.split(',')[0]); tries = 0
+    while not a.no_key and tries < 6:
+        tries += 1; need = EV.uncovered_runs(scenes, [p['t0'] for p in placed], gap)
+        if not need: break
+        progressed = False
+        for k in need:
+            s0, s1 = scenes[k]
+            for kk in (k, k-1, k-2):          # the scene that closed the run first, then the ones before it
+                if kk < 0: continue
+                q0, q1 = scenes[kk]; cands = sorted([c for c in pool if q0 <= c['t0'] < q1-0.9 and not any(abs(c['t0']-p['t0']) < 1.2 and c['text'].upper() == p['text'] for p in placed)], key=lambda c: -c.get('score', 0))
+                done = False
+                for c in cands[:6]:
+                    r = try_place(c)
+                    if r: placed.append(r); done = progressed = True; break
+                if done: break
+        if not progressed: break
+    placed.sort(key=lambda r: r['t0']); left = EV.uncovered_runs(scenes, [p['t0'] for p in placed], gap)
     json.dump(dict(placed=placed, skipped=skipped), open(ef, 'w'), indent=1)
-    print(f'editorials placed: {len(placed)}  skipped: {len(skipped)}  -> {ef}')
-    for p in placed[:60]: print(f"  {p['t0']:7.1f}s  {p['kind']:6s} {p['text']}")
-    for s in skipped: print(f"  SKIPPED {s['t0']:.1f}s {s['text']}: {s['reason']}")
+    print(f'scenes: {len(scenes)}; editorials placed: {len(placed)} (style {EDSTYLE}); skipped: {len(skipped)}; runs of {gap}+ scenes still without one: {len(left)}  -> {ef}')
+    for p in placed[:80]: print(f"  {p['t0']:7.1f}s  {p['kind']:6s} {p['text']}")
+    for s_ in skipped[:40]: print(f"  SKIPPED {s_['t0']:.1f}s {s_['text']}: {s_['reason']}")
 if a.analyze_only: sys.exit()
 # ---------- 3. sfx ----------
 audio_in = a.inp; mixwav = None
@@ -105,7 +138,7 @@ if not a.no_sfx:
     mixwav = os.path.join(work, 'sfx.wav'); SF.build(evs_sfx, dur, mixwav, a.sfx_dir)
     from collections import Counter; print('sfx:', len(evs_sfx), 'events', dict(Counter(k for _, k in evs_sfx)), f'(mouse click every {a.click_every} image changes, of {len(cuts)})')
 # ---------- 4. render ----------
-objs = [(HW.Editorial(p['text'], HW.find_font(a.font), p['font_px'], tuple(p['ink']), tuple(p['under']), p['angle'], seed=i), p) for i, p in enumerate(placed)]
+objs = [(mk_editorial(p, i), p) for i, p in enumerate(placed)]
 cmd = ['ffmpeg', '-y', '-v', 'error', '-f', 'rawvideo', '-pix_fmt', 'bgr24', '-s', f'{W}x{H}', '-r', f'{fps}', '-i', '-']
 gp = os.path.join(work, 'gradient.png'); fg = None
 if not a.no_grade:
