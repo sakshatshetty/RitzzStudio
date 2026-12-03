@@ -1,0 +1,216 @@
+name: RITZZ Polish Video
+run-name: RITZZ Polish Video - V2 run ${{ inputs.source_run_id }}
+
+# Feeds from a finished "RITZZ Creative Package Production_V2" run: downloads its review MP4,
+# adds handwritten editorial callouts, sound effects, subtitles and a colour grade, and uploads
+# the polished MP4. It does not upload to YouTube.
+on:
+  workflow_dispatch:
+    inputs:
+      source_run_id:
+        description: Successful RITZZ Creative Package Production_V2 run ID that holds the review video
+        required: true
+        type: string
+      subtitles:
+        description: English subtitles - auto skips burn-in when captions already exist
+        required: true
+        type: choice
+        options:
+          - auto
+          - "on"
+          - "off"
+        default: auto
+      grade_preset:
+        description: Colour grade preset
+        required: true
+        type: choice
+        options:
+          - warm_cinematic
+          - teal_orange
+          - vintage_history
+          - cool_documentary
+          - natural_pop
+        default: warm_cinematic
+      name_fixes:
+        description: "Optional spelling fixes for misheard names, e.g. Kunane=Kunene,Ughab=Ugab"
+        required: false
+        type: string
+      exclude_names:
+        description: "Optional comma-separated names that must never get a callout"
+        required: false
+        type: string
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: ritzz-polish-${{ inputs.source_run_id }}
+  cancel-in-progress: false
+
+jobs:
+  polish:
+    name: Polish the reviewed video
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Validate inputs and the source run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN_ID: ${{ inputs.source_run_id }}
+          NAME_FIXES: ${{ inputs.name_fixes }}
+          EXCLUDE_NAMES: ${{ inputs.exclude_names }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$SOURCE_RUN_ID" =~ ^[0-9]+$ ]]; then
+            echo "source_run_id must contain digits only." >&2
+            exit 1
+          fi
+          if [[ ! "$NAME_FIXES" =~ ^[A-Za-z0-9\ ,=\'.-]*$ || ! "$EXCLUDE_NAMES" =~ ^[A-Za-z0-9\ ,\'.-]*$ ]]; then
+            echo "name_fixes / exclude_names contain unsupported characters." >&2
+            exit 1
+          fi
+          info=$(gh run view "$SOURCE_RUN_ID" --repo "$GITHUB_REPOSITORY" --json workflowName,conclusion)
+          workflow_name=$(echo "$info" | python -c "import json,sys; print(json.load(sys.stdin)['workflowName'])")
+          conclusion=$(echo "$info" | python -c "import json,sys; print(json.load(sys.stdin)['conclusion'])")
+          if [[ "$workflow_name" != "RITZZ Creative Package Production_V2" ]]; then
+            echo "Run $SOURCE_RUN_ID belongs to '$workflow_name', not RITZZ Creative Package Production_V2." >&2
+            exit 1
+          fi
+          if [[ "$conclusion" != "success" ]]; then
+            echo "Run $SOURCE_RUN_ID did not succeed (conclusion: $conclusion)." >&2
+            exit 1
+          fi
+
+      - name: Download the review video from the V2 run
+        id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN_ID: ${{ inputs.source_run_id }}
+        run: |
+          set -euo pipefail
+          mkdir -p .pipeline-artifacts/source
+          gh run download "$SOURCE_RUN_ID" --repo "$GITHUB_REPOSITORY" \
+            --pattern 'ritzz-review-video-*' --dir .pipeline-artifacts/source
+          mapfile -d '' videos < <(find .pipeline-artifacts/source -type f -name '*.mp4' -print0)
+          if [[ "${#videos[@]}" -ne 1 ]]; then
+            echo "Expected exactly one review MP4 in run $SOURCE_RUN_ID; found ${#videos[@]}." >&2
+            exit 1
+          fi
+          project_id=$(basename "${videos[0]}" .mp4)
+          if [[ ! "$project_id" =~ ^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$ ]]; then
+            echo "Review video name is not a valid project ID." >&2
+            exit 1
+          fi
+          echo "video=${videos[0]}" >> "$GITHUB_OUTPUT"
+          echo "project_id=$project_id" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-polish.txt
+
+      - name: Install polish dependencies
+        run: python -m pip install -r requirements-polish.txt
+
+      - name: Set up FFmpeg and FFprobe
+        uses: ./.github/actions/setup-ffmpeg
+
+      - name: Prepare handwriting font and sound effects
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/polish-fonts"
+          curl --fail --location --retry 2 --connect-timeout 10 --max-time 60 \
+            "https://raw.githubusercontent.com/google/fonts/45e3d5269e4a17d823f6d84470bc084dc5ae46f6/ofl/caveat/Caveat%5Bwght%5D.ttf" \
+            --output "$RUNNER_TEMP/polish-fonts/Caveat.ttf"
+          curl --fail --location --retry 2 --connect-timeout 10 --max-time 60 \
+            "https://raw.githubusercontent.com/google/fonts/45e3d5269e4a17d823f6d84470bc084dc5ae46f6/ofl/caveat/OFL.txt" \
+            --output "$RUNNER_TEMP/polish-fonts/OFL.txt"
+          echo "POLISH_FONT=$RUNNER_TEMP/polish-fonts/Caveat.ttf" >> "$GITHUB_ENV"
+          mkdir -p .pipeline-artifacts
+          gh release download polish-sound-effects \
+            --repo "$GITHUB_REPOSITORY" \
+            --pattern ritzz-polish-sound-effects.zip \
+            --dir .pipeline-artifacts
+          python scripts/prepare_polish_sound_effects.py \
+            --archive .pipeline-artifacts/ritzz-polish-sound-effects.zip \
+            --output .pipeline-artifacts/polish-sound-effects
+
+      - name: Cache the speech-recognition model
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface
+          key: ${{ runner.os }}-faster-whisper-base-en-v1
+
+      - name: Polish the video
+        env:
+          INPUT_VIDEO: ${{ steps.source.outputs.video }}
+          PROJECT_ID: ${{ steps.source.outputs.project_id }}
+          SUBTITLES: ${{ inputs.subtitles }}
+          GRADE_PRESET: ${{ inputs.grade_preset }}
+          NAME_FIXES: ${{ inputs.name_fixes }}
+          EXCLUDE_NAMES: ${{ inputs.exclude_names }}
+        run: |
+          set -euo pipefail
+          mkdir -p .pipeline-artifacts/polished
+          output=".pipeline-artifacts/polished/${PROJECT_ID}_polished.mp4"
+          args=(--subtitles "$SUBTITLES" --preset "$GRADE_PRESET" --font "$POLISH_FONT"
+            --sfx-dir .pipeline-artifacts/polish-sound-effects
+            --workdir .pipeline-artifacts/polish-work)
+          if [[ -n "$NAME_FIXES" ]]; then args+=(--fix "$NAME_FIXES"); fi
+          if [[ -n "$EXCLUDE_NAMES" ]]; then args+=(--exclude "$EXCLUDE_NAMES"); fi
+          python tools/video_polish/scripts/polish.py "$INPUT_VIDEO" "$output" "${args[@]}"
+
+      - name: Verify the polished video
+        env:
+          INPUT_VIDEO: ${{ steps.source.outputs.video }}
+          PROJECT_ID: ${{ steps.source.outputs.project_id }}
+        run: |
+          set -euo pipefail
+          output=".pipeline-artifacts/polished/${PROJECT_ID}_polished.mp4"
+          test -s "$output" || { echo "Polished MP4 is missing or empty." >&2; exit 1; }
+          source_duration=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$INPUT_VIDEO")
+          polished_duration=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$output")
+          python - "$source_duration" "$polished_duration" <<'PY'
+          import sys
+          source, polished = float(sys.argv[1]), float(sys.argv[2])
+          if abs(source - polished) > 1.5:
+              raise SystemExit(f"Duration changed too much: {source:.2f}s -> {polished:.2f}s")
+          print(f"Duration OK: {source:.2f}s -> {polished:.2f}s")
+          PY
+
+      - name: Upload the polished video
+        uses: actions/upload-artifact@v4
+        with:
+          name: ritzz-polished-video-${{ steps.source.outputs.project_id }}
+          path: |
+            .pipeline-artifacts/polished/*.mp4
+            .pipeline-artifacts/polished/*.srt
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish polish summary
+        if: ${{ always() && steps.source.outputs.project_id != '' }}
+        env:
+          PROJECT_ID: ${{ steps.source.outputs.project_id }}
+          RUN_ID: ${{ github.run_id }}
+          SOURCE_RUN_ID: ${{ inputs.source_run_id }}
+        run: |
+          {
+            echo "## RITZZ polished video"
+            echo
+            echo "Project: \`$PROJECT_ID\` (from V2 run \`$SOURCE_RUN_ID\`)"
+            echo
+            echo "Download the \`ritzz-polished-video-$PROJECT_ID\` artifact (MP4 plus English .srt). This run does not upload to YouTube."
+            echo
+            echo '```powershell'
+            echo "gh run download $RUN_ID --repo ${GITHUB_REPOSITORY} --name ritzz-polished-video-$PROJECT_ID --dir \"\$env:USERPROFILE\\Downloads\""
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
