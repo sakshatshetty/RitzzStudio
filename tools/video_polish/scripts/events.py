@@ -269,9 +269,13 @@ def extract_important(words, places_extra=(), exclude=()):
         if t.isupper() and len(t) >= 3 and l not in gaz: out.append(dict(kind='key', text=t.strip(' .,'), t0=w['start'], t1=w['end'], score=4)); continue
         if t[0].isupper() and not sent_start and l not in months and len(l) >= 4 and not (i+1 < len(raw) and clean(raw[i+1])[:1].isupper() and not raw[i].endswith((',', '.'))) and not (i > 0 and clean(raw[i-1])[:1].isupper() and not raw[i-1].endswith((',', '.', '!', '?'))): out.append(dict(kind='key', text=t.strip(' .,'), t0=w['start'], t1=w['end'], score=3.5)); continue
         if len(l) >= 4 and l.isalpha() and l not in IMPORTANT_STOP and not _content(l) and not l.endswith(('ly', 'ing', 'ed')) and not sent_start:
-            a, b = _expand(i, raw, low); out.append(dict(kind='key', text=' '.join(clean(raw[k]) for k in range(a, b+1)).strip(' .,'), t0=words[a]['start'], t1=words[b]['end'], score=0.1)); continue   # last-resort filler (only used to keep the 3-scene rule)
+            a, b = _expand(i, raw, low)
+            if b > a or a < i: out.append(dict(kind='key', text=' '.join(clean(raw[k]) for k in range(a, b+1)).strip(' .,'), t0=words[a]['start'], t1=words[b]['end'], score=0.1))
+            continue   # a lone filler word never makes sense on screen: phrases only   # last-resort filler (only used to keep the 3-scene rule)
         if _content(l) and not sent_start:
-            a, b = _expand(i, raw, low); ph = ' '.join(clean(raw[k]) for k in range(a, b+1)).strip(' .,'); ta, tb = words[a]['start'], words[b]['end']
+            a, b = _expand(i, raw, low)
+            if b == a and (l.endswith(('ed', 'ing')) or (freq[l] < 2 and len(l) < 9)): continue   # no lone verbs / one-off words
+            ph = ' '.join(clean(raw[k]) for k in range(a, b+1)).strip(' .,'); ta, tb = words[a]['start'], words[b]['end']
             if freq[l] >= 2 or len(l) >= 9: out.append(dict(kind='key', text=ph, t0=ta, t1=tb, score=1.0+min(freq[l], 6)*0.5+(0.5 if len(l) >= 9 else 0)+(0.4 if b > a else 0)))
             else: out.append(dict(kind='key', text=ph, t0=ta, t1=tb, score=0.4+(0.4 if b > a else 0)))   # last-resort filler so no 3 scenes in a row go without an editorial
     return out
