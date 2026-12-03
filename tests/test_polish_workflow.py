@@ -115,3 +115,8 @@ def test_approval_workflow_accepts_polish_runs_and_uploads_the_polished_checkpoi
     assert Path("scripts/package_creative_production.py").read_text(encoding="utf-8").count('"video" / "ritzz_test.mp4"') == 1
     assert Path("scripts/run_private_upload_stage.py").read_text(encoding="utf-8").count('"video" / "ritzz_test.mp4"') == 1
 
+
+
+def test_polish_encodes_in_the_upload_bitrate_range():
+    text = POLISH.read_text(encoding="utf-8")
+    assert "--target-mbps 10" in text and "8_000_000 <= rate <= 12_000_000" in text
