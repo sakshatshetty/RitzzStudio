@@ -119,6 +119,14 @@ VOICE_PROFILES = {
         provider="smallestai",
         use_project_smallest_voice=True,
     ),
+    "ivo_elevenlabs": VoiceProfile(
+        provider="elevenlabs",
+        voice_id="c3GG2sqwKDB9oJcA0o6V",
+    ),
+    "vyom_smallest.ai": VoiceProfile(
+        provider="smallestai",
+        voice_id="vyom",
+    ),
 }
 
 

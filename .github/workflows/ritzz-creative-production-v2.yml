@@ -19,6 +19,8 @@ on:
         options:
           - marcus_elevenlabs
           - john_smallest.ai
+          - ivo_elevenlabs
+          - vyom_smallest.ai
         default: john_smallest.ai
       image_type:
         description: Select the Flow image type profile; filenames are ignored
