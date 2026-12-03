@@ -31,7 +31,7 @@ def write_srt(chunks, path, offset=0.0):
         for i, c in enumerate(chunks, 1): f.write(f"{i}\n{_ts(max(0, c['t0']-offset))} --> {_ts(max(0, c['t1']-offset))}\n{c['text']}\n\n")
 class Subs:
     """Pre-rendered caption cards: clean white bold text with a soft shadow over a subtle black-to-transparent bottom gradient (no box)."""
-    def __init__(self, chunks, W, H, font=None, size_frac=0.050, bottom_frac=0.06):
+    def __init__(self, chunks, W, H, font=None, size_frac=0.025, bottom_frac=0.06):
         self.W, self.H = W, H; fp = font_path(font); self.items = []; px = max(14, int(H*size_frac)); f = ImageFont.truetype(fp, px)
         maxw = int(W*0.80)
         for c in chunks:
@@ -105,9 +105,9 @@ def pop_groups(words, max_words=3, max_chars=22, gap=0.6):
     return [g for g in out if g['t1']-g['t0'] > 0.2]
 class WordSubs:
     """Words appear/highlight exactly as they are spoken. style v2 karaoke / v3 pop / v4 cinematic. Same apply(frame, t) interface as Subs."""
-    CFG = {'v2': dict(font='Poppins-Bold.ttf', size=0.050, upper=False, hi=(255, 214, 10), base=(255, 255, 255), stroke=0.10, reveal=False, lines=2, maxw=0.80),
-           'v3': dict(font='Anton-Regular.ttf', size=0.092, upper=True, hi=(120, 255, 60), base=(255, 255, 255), stroke=0.12, reveal=True, lines=1, maxw=0.90),
-           'v4': dict(font='DMSerifDisplay-Regular.ttf', size=0.056, upper=False, hi=(255, 214, 140), base=(255, 214, 140), stroke=0.07, reveal=True, lines=2, maxw=0.80)}
+    CFG = {'v2': dict(font='Poppins-Bold.ttf', size=0.025, upper=False, hi=(255, 214, 10), base=(255, 255, 255), stroke=0.10, reveal=False, lines=2, maxw=0.80),
+           'v3': dict(font='Anton-Regular.ttf', size=0.046, upper=True, hi=(120, 255, 60), base=(255, 255, 255), stroke=0.12, reveal=True, lines=1, maxw=0.90),
+           'v4': dict(font='DMSerifDisplay-Regular.ttf', size=0.028, upper=False, hi=(255, 214, 140), base=(255, 214, 140), stroke=0.07, reveal=True, lines=2, maxw=0.80)}
     def __init__(self, style, chunks, words, W, H, bottom_frac=0.07):
         self.style = style; c = self.CFG[style]; self.c = c; self.W, self.H = W, H; self.bottom = int(H*bottom_frac)
         self.px = max(16, int(H*c['size'])); fp = os.path.join(FONT_DIR, c['font'])

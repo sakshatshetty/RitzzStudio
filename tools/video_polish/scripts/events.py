@@ -235,6 +235,18 @@ keeps keep inside outside single whole right happens happen first second third f
 getting started starts start works work means mean tells told asks asked shows shown looks looked seems seem begins begin needs need wants want turns turned becomes become
 whatever whenever wherever however therefore meanwhile instead whether either neither already almost enough rather quite several certain particular specific example another""".split())
 def _content(l): return len(l) >= 6 and l not in IMPORTANT_STOP and not l.endswith(('ly', 'ing', 'ed')) or (len(l) >= 8 and l not in IMPORTANT_STOP and not l.endswith('ly'))
+
+ADJ_SUF = ('able', 'ible', 'ful', 'ous', 'ive', 'ish', 'less', 'ic', 'al')
+ADJ_SET = {'good', 'bad', 'great', 'big', 'small', 'new', 'old', 'real', 'hard', 'easy', 'long', 'short', 'high', 'low', 'dark', 'bright', 'hidden', 'secret', 'main', 'key', 'biggest', 'best', 'worst', 'early', 'late', 'simple', 'free', 'true', 'false', 'wrong', 'right', 'strong', 'weak', 'tiny', 'huge', 'rich', 'poor', 'young', 'final', 'last', 'next', 'major'}
+def _is_adj(l): return l in ADJ_SET or (len(l) >= 5 and l.endswith(ADJ_SUF) and l not in ('animal', 'capital', 'material', 'hospital', 'festival', 'journal', 'special'))
+def _expand(i, raw, low):
+    """grow one chosen word into the phrase that carries the point: 'things' -> 'good things', 'uncomfortable' -> 'uncomfortable part'. Returns (start, end) word indexes."""
+    punct = ('.', ',', '!', '?', ';', ':')
+    ok = lambda k: 0 <= k < len(low) and low[k].isalpha() and len(low[k]) >= 3 and low[k] not in LIST_SKIP and not low[k].endswith(('ly', 'ed'))
+    s = e = i
+    if i > 0 and not raw[i-1].endswith(punct) and ok(i-1) and not clean(raw[i-1])[:1].isupper() and not low[i].endswith(('ed', 'ing', 'ly')): s = i-1
+    if s == i and _is_adj(low[i]) and not raw[i].endswith(punct) and ok(i+1) and not _is_adj(low[i+1]): e = i+1
+    return s, e
 def extract_important(words, places_extra=(), exclude=()):
     """Pool of important words: capitalised names, abbreviations, and the script's recurring key terms (words said 2+ times), ranked by value.
     Used to fill scenes that would otherwise have no editorial."""
@@ -247,15 +259,21 @@ def extract_important(words, places_extra=(), exclude=()):
     months = {'january', 'february', 'march', 'april', 'june', 'july', 'august', 'september', 'october', 'november', 'december'}
     for i, w in enumerate(words):
         t = clean(raw[i]); l = low[i]
-        if not t or len(l) < 3 or l in IMPORTANT_STOP or any(e in l for e in ex): continue
+        if not t or len(l) < 3 or any(e in l for e in ex): continue
         sent_start = i == 0 or raw[i-1].endswith(('.', '!', '?'))
+        if _is_adj(l) and l.isalpha() and not raw[i].endswith((',', '.', '!', '?', ';', ':')) and i+1 < len(low):
+            a, b = _expand(i, raw, low)
+            if b > a and a == i:
+                out.append(dict(kind='key', text=' '.join(clean(raw[k]) for k in range(a, b+1)).strip(' .,'), t0=words[a]['start'], t1=words[b]['end'], score=2.6)); continue
+        if l in IMPORTANT_STOP: continue
         if t.isupper() and len(t) >= 3 and l not in gaz: out.append(dict(kind='key', text=t.strip(' .,'), t0=w['start'], t1=w['end'], score=4)); continue
-        if t[0].isupper() and not sent_start and l not in months and len(l) >= 4: out.append(dict(kind='key', text=t.strip(' .,'), t0=w['start'], t1=w['end'], score=3.5)); continue
+        if t[0].isupper() and not sent_start and l not in months and len(l) >= 4 and not (i+1 < len(raw) and clean(raw[i+1])[:1].isupper() and not raw[i].endswith((',', '.'))) and not (i > 0 and clean(raw[i-1])[:1].isupper() and not raw[i-1].endswith((',', '.', '!', '?'))): out.append(dict(kind='key', text=t.strip(' .,'), t0=w['start'], t1=w['end'], score=3.5)); continue
         if len(l) >= 4 and l.isalpha() and l not in IMPORTANT_STOP and not _content(l) and not l.endswith(('ly', 'ing', 'ed')) and not sent_start:
-            out.append(dict(kind='key', text=t.strip(' .,'), t0=w['start'], t1=w['end'], score=0.1)); continue   # last-resort filler (only used to keep the 3-scene rule)
+            a, b = _expand(i, raw, low); out.append(dict(kind='key', text=' '.join(clean(raw[k]) for k in range(a, b+1)).strip(' .,'), t0=words[a]['start'], t1=words[b]['end'], score=0.1)); continue   # last-resort filler (only used to keep the 3-scene rule)
         if _content(l) and not sent_start:
-            if freq[l] >= 2 or len(l) >= 9: out.append(dict(kind='key', text=t.strip(' .,'), t0=w['start'], t1=w['end'], score=1.0+min(freq[l], 6)*0.5+(0.5 if len(l) >= 9 else 0)))
-            else: out.append(dict(kind='key', text=t.strip(' .,'), t0=w['start'], t1=w['end'], score=0.4))   # last-resort filler so no 3 scenes in a row go without an editorial
+            a, b = _expand(i, raw, low); ph = ' '.join(clean(raw[k]) for k in range(a, b+1)).strip(' .,'); ta, tb = words[a]['start'], words[b]['end']
+            if freq[l] >= 2 or len(l) >= 9: out.append(dict(kind='key', text=ph, t0=ta, t1=tb, score=1.0+min(freq[l], 6)*0.5+(0.5 if len(l) >= 9 else 0)+(0.4 if b > a else 0)))
+            else: out.append(dict(kind='key', text=ph, t0=ta, t1=tb, score=0.4+(0.4 if b > a else 0)))   # last-resort filler so no 3 scenes in a row go without an editorial
     return out
 
 def scene_bounds(cuts, t0, t1):
@@ -267,3 +285,48 @@ def uncovered_runs(scenes, covered_t, min_gap=3):
         run = 0 if h else run+1
         if run >= min_gap: need.append(k); run = 0
     return need
+
+
+def extract_name_groups(words, places_extra=(), exclude=()):
+    """Sentences naming 2+ different people/proper-noun phrases ('Steve Jobs and Tim Cook'): every full name pops up as it is spoken and stays until the next is spoken."""
+    keys = []
+    for k in extract_keys(words, places_extra, exclude):
+        parts = [p for p in re.split(r'\s+(?:and|or)\s+', k['text']) if ' ' in p]
+        if len(parts) < 2 and ' ' not in k['text']: continue
+        if ' and ' in k['text'] or ' or ' in k['text']:
+            ws = [w for w in words if k['t0']-0.01 <= w['start'] <= k['t1']+0.01]; cur = []; groups = []
+            for w in ws:
+                if plain(clean(w['word'])) in ('and', 'or'): groups.append(cur); cur = []
+                else: cur.append(w)
+            groups.append(cur)
+            for g in groups:
+                if len(g) >= 2: keys.append(dict(kind='key', text=' '.join(clean(w['word']) for w in g), t0=g[0]['start'], t1=g[-1]['end']))
+        else: keys.append(k)
+    ends = [i for i, w in enumerate(words) if w['word'].strip().endswith(('.', '!', '?'))]
+    def sid(t):
+        n = 0
+        for i in ends:
+            if words[i]['end'] < t: n += 1
+        return n
+    out = []; by = {}
+    for k in keys: by.setdefault(sid(k['t0']), []).append(k)
+    for g in by.values():
+        seen = set(); g = [k for k in g if not (k['text'].lower() in seen or seen.add(k['text'].lower()))]
+        if len(g) < 2: continue
+        for q, k in enumerate(g):
+            k = dict(k, list=True, score=7); k['show_until'] = (g[q+1]['t0']-0.02) if q+1 < len(g) else k['t1']+1.6; out.append(k)
+    return out
+
+
+def punctuate(items, words):
+    """add the narration's own punctuation: a callout inside a question ends with '?', one that ends an exclamation with '!' (numbers and places are left alone)."""
+    raw = [w['word'].strip() for w in words]; n = len(raw)
+    for e in items:
+        if e.get('kind') in ('number', 'place') or e['text'][-1:] in '?!': continue
+        k = max((i for i, w in enumerate(words) if w['start'] <= e['t1']+0.01), default=0)
+        j = k
+        while j < n and not raw[j].endswith(('.', '!', '?', ';', ':')): j += 1
+        end = raw[j][-1:] if j < n else ''
+        if end == '?': e['text'] += '?'
+        elif end == '!' and j-k <= 1: e['text'] += '!'
+    return items
