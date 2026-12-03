@@ -114,3 +114,4 @@ def test_approval_workflow_accepts_polish_runs_and_uploads_the_polished_checkpoi
     assert "video/ritzz_test.mp4" in polish
     assert Path("scripts/package_creative_production.py").read_text(encoding="utf-8").count('"video" / "ritzz_test.mp4"') == 1
     assert Path("scripts/run_private_upload_stage.py").read_text(encoding="utf-8").count('"video" / "ritzz_test.mp4"') == 1
+

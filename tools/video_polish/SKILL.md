@@ -83,6 +83,10 @@ python scripts/polish.py in.mp4 out.mp4 [options]
 - **Coverage:** no run of 3 consecutive scenes (scenes = stretches between image changes) may be without an editorial. A scene that already has one gets nothing new; a missing one is filled from names, abbreviations, recurring key terms and, as a last resort, other distinctive words in that scene. Fill candidates are tried best-first until one fits safely.
 - **Lists:** when a sentence lists things ("puppy video, wedding photo, and a friend's beach trip"; "funny, kind, and generous"; needs 3+ items with commas), every item gets its own callout at the moment it is spoken; each stays only until the next item is spoken, so they reuse the same spot.
 - All callout text is upper-cased.
+- **Phrases, not single words:** a chosen word grows into the phrase that carries the point ("things" -> "GOOD THINGS", "uncomfortable" -> "UNCOMFORTABLE PART").
+- **Several people:** when a sentence names 2+ people ("Steve Jobs and Tim Cook"), each full name gets its own callout as it is spoken (works for "and", "or" and comma lists).
+- **Punctuation:** a callout inside a question ends with "?", one ending an exclamation ends with "!".
+- **Subtitle size:** all four subtitle styles are 50% smaller than before.
 
 ## Choosing styles
 - History or documentary: editorial `v1` or `v4`, subtitles `v1` or `v4`, preset `vintage_history`.

@@ -69,12 +69,13 @@ elif not a.no_editorial:
     evs = [e for e in EV.extract(words, extra, exl, a.min_gap) if start <= e['t0'] <= start+dur]
     for e in evs: e['score'] = 10 if e['kind'] == 'number' else 8
     if not a.no_lists:
-        lst = [l for l in EV.extract_lists(words, exl) if start <= l['t0'] <= start+dur and not any(abs(l['t0']-e['t0']) < 0.5 for e in evs)]
+        lst = [l for l in EV.extract_lists(words, exl)+EV.extract_name_groups(words, extra, exl) if start <= l['t0'] <= start+dur and not any(abs(l['t0']-e['t0']) < 0.5 for e in evs)]
         evs = sorted(evs+lst, key=lambda e: e['t0']); print(f'list items: {len(lst)}')
     kwl = [l.strip() for l in open(a.keywords, encoding='utf8') if l.strip()] if a.keywords else []
     pool = [] if a.no_key else EV.extract_keys(words, extra, exl, kwl)
     for c in pool: c['score'] = 6
     if not a.no_key: pool += [c for c in EV.extract_important(words, extra, exl) if start <= c['t0'] <= start+dur]
+    EV.punctuate(evs, words); EV.punctuate(pool, words)
     scenes = EV.scene_bounds(cuts, start, start+dur); cut_arr = np.array(sorted(cuts)); fpx0 = H*a.font_frac; used = []
     def try_place(e):
         """place one editorial inside its own scene (never crossing an image change); returns a record or None."""
