@@ -33,14 +33,6 @@ on:
           - V3_pop
           - V4_cinematic
         default: V1_classic
-      parallax:
-        description: "Slow camera drift with depth parallax on still scenes (scenes that already move are left alone)"
-        required: true
-        type: choice
-        options:
-          - "on"
-          - "off"
-        default: "on"
       subtitles:
         description: English subtitles - auto skips burn-in when captions already exist
         required: true
@@ -199,7 +191,6 @@ jobs:
           GRADE_STRENGTH: ${{ inputs.grade_strength }}
           EDITORIAL_STYLE: ${{ inputs.editorial_style }}
           SUBTITLE_STYLE: ${{ inputs.subtitle_style }}
-          PARALLAX: ${{ inputs.parallax }}
           NAME_FIXES: ${{ inputs.name_fixes }}
           EXCLUDE_NAMES: ${{ inputs.exclude_names }}
         run: |
@@ -209,7 +200,7 @@ jobs:
           editorial_style=$(echo "${EDITORIAL_STYLE%%_*}" | tr 'A-Z' 'a-z')
           subtitle_style=$(echo "${SUBTITLE_STYLE%%_*}" | tr 'A-Z' 'a-z')
           args=(--subtitles "$SUBTITLES" --preset "$GRADE_PRESET" --strength "$GRADE_STRENGTH"
-            --editorial-style "$editorial_style" --subtitle-style "$subtitle_style" --parallax "$PARALLAX"
+            --editorial-style "$editorial_style" --subtitle-style "$subtitle_style"
             --sfx-dir .pipeline-artifacts/polish-sound-effects
             --workdir .pipeline-artifacts/polish-work)
           if [[ -n "$NAME_FIXES" ]]; then args+=(--fix "$NAME_FIXES"); fi
