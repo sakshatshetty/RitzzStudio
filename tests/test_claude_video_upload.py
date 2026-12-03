@@ -183,11 +183,11 @@ def test_youtube_provider_rejects_a_mismatched_authenticated_channel(tmp_path):
 
 
 def test_workflow_downloads_release_assets_and_requires_private_approval():
-    workflow = Path(".github/workflows/Upload_Claude_Video.yml").read_text(
+    workflow = Path(".github/workflows/Ritzz_Upload_Manually_Edited_Video.yml").read_text(
         encoding="utf-8"
     )
 
-    assert workflow.startswith("name: Upload_Claude_Video")
+    assert workflow.startswith("name: Ritzz_Upload_Manually_Edited_Video")
     assert "approve_private_upload:" in workflow
     assert "github.actor == github.repository_owner" in workflow
     assert "--pattern '*.txt'" in workflow

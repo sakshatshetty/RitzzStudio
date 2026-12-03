@@ -2,6 +2,7 @@
 param(
     [Parameter(Mandatory = $true)]
     [string]$InputDirectory,
+    [string]$ThumbnailPath,
     [string]$GitHubRepository = 'sakshatshetty/RitzzStudio'
 )
 
@@ -27,6 +28,16 @@ if ($videoFiles.Count -ne 1) {
 }
 if ($textFiles[0].Length -eq 0 -or $videoFiles[0].Length -eq 0) {
     throw 'The Flow-ready text and MP4 files must not be empty.'
+}
+
+if ([string]::IsNullOrWhiteSpace($ThumbnailPath)) {
+    $ThumbnailPath = Join-Path $InputDirectory 'thumbnail.png'
+}
+if (-not (Test-Path -LiteralPath $ThumbnailPath -PathType Leaf)) {
+    throw "thumbnail.png was not found: $ThumbnailPath"
+}
+if ((Get-Item -LiteralPath $ThumbnailPath).Length -eq 0) {
+    throw 'thumbnail.png must not be empty.'
 }
 
 $utf8Strict = New-Object System.Text.UTF8Encoding($false, $true)
@@ -89,17 +100,18 @@ if ($releaseList | Where-Object { $_.tagName -ceq $projectId }) {
 $assetArguments = @(
     "$($videoFiles[0].FullName)#Video.mp4"
     "$($textFiles[0].FullName)#Flow_Ready.txt"
+    "$ThumbnailPath#thumbnail.png"
 )
 & $ghCommand.Source release create `
     $projectId `
     $assetArguments `
     --repo $GitHubRepository `
     --title "Claude Video: $title" `
-    --notes "Flow-ready YouTube metadata and final MP4 for project $projectId."
+    --notes "Flow-ready YouTube metadata, final MP4, and thumbnail for project $projectId."
 if ($LASTEXITCODE -ne 0) {
     throw "GitHub release creation or asset upload failed for tag '$projectId'."
 }
 
 Write-Host "Release created: https://github.com/$GitHubRepository/releases/tag/$projectId" -ForegroundColor Green
-Write-Host "Assets: Video.mp4 and Flow_Ready.txt"
-Write-Host "Next: run the Upload_Claude_Video workflow for release '$projectId' and approve the private upload."
+Write-Host "Assets: Video.mp4, Flow_Ready.txt, and thumbnail.png"
+Write-Host "Next: run the Ritzz_Upload_Manually_Edited_Video workflow for release '$projectId' and approve the private upload."

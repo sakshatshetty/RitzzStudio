@@ -61,12 +61,12 @@ This guards against an orchestration call implicitly approving its own upload. A
 ## Uploading a Claude video release
 
 `creative_package_Claude_Video.bat` creates a GitHub release from the single
-`.mp4` and Flow-ready `.txt` in
+`.mp4`, Flow-ready `.txt`, and `thumbnail.png` in
 `D:\AIStudio\Projects\Ritzz\Default\Ritzz_4_Master_Prompts\temp_claude`.
 The release tag comes from the text's `#Project ID` section; the release assets
-are named `Video.mp4` and `Flow_Ready.txt`.
+are named `Video.mp4`, `Flow_Ready.txt`, and `thumbnail.png`.
 
-Run the `Upload_Claude_Video` workflow on `main`, provide that release tag,
+Run the `Ritzz_Upload_Manually_Edited_Video` workflow on `main`, provide that release tag,
 select the YouTube channel, and confirm private-upload approval after reviewing
 the video. The text must contain non-empty `#Title`, `#Description`, and `#Tags`
 sections. Put one tag on each line. `#Category ID`, `#Made for kids`, and

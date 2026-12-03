@@ -1,5 +1,5 @@
-name: Upload_Claude_Video
-run-name: Upload_Claude_Video - ${{ inputs.release_tag }}
+name: Ritzz_Upload_Manually_Edited_Video
+run-name: Ritzz_Upload_Manually_Edited_Video - ${{ inputs.release_tag }}
 
 on:
   workflow_dispatch:
