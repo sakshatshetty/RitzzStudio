@@ -47,6 +47,7 @@ python scripts/polish.py in.mp4 out.mp4 [options]
 --scene-every 3               no run of 3 consecutive scenes may be without an editorial (a scene that already has one gets nothing new)
 --no-lists                    do not add one editorial per list item
 --grain 0.5 --crf 20 --max-mbps 8   grain amount, quality, bitrate ceiling
+--target-mbps 10              encode at ~10 Mbps average (1080p) instead of CRF; required for files that go to the private upload workflow (it only accepts 8-12 Mbps)
 --min-gap 1.2                 minimum seconds between numbers/places
 --strength 1.0                gradient overlay strength
 --font path.ttf               handwritten TTF for style v1 (defaults: Ink Free, Segoe Print, Lucida Handwriting, Noteworthy, then the bundled Caveat)

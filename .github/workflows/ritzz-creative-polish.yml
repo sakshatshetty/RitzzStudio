@@ -200,7 +200,7 @@ jobs:
           editorial_style=$(echo "${EDITORIAL_STYLE%%_*}" | tr 'A-Z' 'a-z')
           subtitle_style=$(echo "${SUBTITLE_STYLE%%_*}" | tr 'A-Z' 'a-z')
           args=(--subtitles "$SUBTITLES" --preset "$GRADE_PRESET" --strength "$GRADE_STRENGTH"
-            --editorial-style "$editorial_style" --subtitle-style "$subtitle_style"
+            --editorial-style "$editorial_style" --subtitle-style "$subtitle_style" --target-mbps 10
             --sfx-dir .pipeline-artifacts/polish-sound-effects
             --workdir .pipeline-artifacts/polish-work)
           if [[ -n "$NAME_FIXES" ]]; then args+=(--fix "$NAME_FIXES"); fi
@@ -221,7 +221,7 @@ jobs:
           def probe(path):
               data = json.loads(subprocess.check_output(
                   ["ffprobe", "-v", "error", "-show_entries",
-                   "stream=codec_type,codec_name,pix_fmt,width,height:format=duration",
+                   "stream=codec_type,codec_name,pix_fmt,width,height,bit_rate:format=duration",
                    "-of", "json", path]))
               video = next(s for s in data["streams"] if s["codec_type"] == "video")
               audio = [s for s in data["streams"] if s["codec_type"] == "audio"]
@@ -237,6 +237,11 @@ jobs:
               raise SystemExit(f"Unexpected video format: {pv['codec_name']} {pv['pix_fmt']}")
           if sa and not pa:
               raise SystemExit("The polished video lost its audio track.")
+          # the private upload check needs a 1080p video bitrate of 8-12 Mbps; fail here, not after the review
+          if (pv["width"], pv["height"]) == (1920, 1080):
+              rate = int(pv.get("bit_rate") or 0)
+              if not 8_000_000 <= rate <= 12_000_000:
+                  raise SystemExit(f"Polished video bitrate {rate} bps is outside the 8-12 Mbps the upload step requires.")
           print(f"Verified: {sd:.2f}s -> {pd:.2f}s, {pv['width']}x{pv['height']} {pv['codec_name']} {pv['pix_fmt']}.")
           PY
 
