@@ -13,7 +13,7 @@ ap.add_argument('--places'); ap.add_argument('--exclude', default=''); ap.add_ar
 ap.add_argument('--no-grade', action='store_true'); ap.add_argument('--analyze-only', action='store_true'); ap.add_argument('--start', type=float, default=0); ap.add_argument('--duration', type=float)
 ap.add_argument('--words'); ap.add_argument('--strength', type=float, default=1.0); ap.add_argument('--font'); ap.add_argument('--workdir'); ap.add_argument('--min-gap', type=float, default=1.2)
 ap.add_argument('--font-frac', type=float, default=0.16, help='editorial font height as a fraction of video height'); ap.add_argument('--key-gap', type=float, default=8.0, help='min seconds between an other-information editorial and any other editorial'); ap.add_argument('--no-key', action='store_true', help='numbers and places only'); ap.add_argument('--keywords', help='file with extra key phrases (one per line) that deserve a callout'); ap.add_argument('--no-clicks', action='store_true', help='no click sound on image changes'); ap.add_argument('--click-prob', type=float, default=0.3, help='chance that an image change gets a click (random subset)'); ap.add_argument('--grain', type=float, default=0.5, help='film grain amount 0..1 (0 = off)'); ap.add_argument('--crf', type=int, default=20); ap.add_argument('--max-mbps', type=float, help='video bitrate ceiling (default scales with resolution: 8 Mbps at 1080p)'); ap.add_argument('--subtitles', default='off', choices=['off', 'auto', 'on'], help='burn in English subtitles (auto = skip if captions are already burned in)'); ap.add_argument('--sub-font'); ap.add_argument('--srt-only', action='store_true', help='write the .srt but do not burn subtitles'); ap.add_argument('--fix', default='', help='misheard words: "Humpy=Hampi,Talikot=Talikota"'); ap.add_argument('--events', help='use/edit an existing events.json (skip detection and placement)')
-ap.add_argument('--click-every', default='3,4', help='mouse click on every Nth image change, N random in this range'); ap.add_argument('--scene-every', default='3', help='no run of this many consecutive scenes may be without an editorial'); ap.add_argument('--editorial-style', default='v1', choices=['v1', 'v2', 'v3', 'v4'], help='v1 handwritten+underline, v2 highlighter marker, v3 sticker pop, v4 label tape'); ap.add_argument('--subtitle-style', default='v1', choices=['v1', 'v2', 'v3', 'v4'], help='v1 classic, v2 karaoke (spoken word in yellow), v3 pop (3 words, caps), v4 cinematic (gold serif, words fade in)'); ap.add_argument('--no-lists', action='store_true', help='do not add one editorial per list item')
+ap.add_argument('--click-every', default='3,4', help='mouse click on every Nth image change, N random in this range'); ap.add_argument('--scene-every', default='3', help='no run of this many consecutive scenes may be without an editorial'); ap.add_argument('--editorial-style', default='v1', choices=['v1', 'v2', 'v3', 'v4'], help='v1 handwritten+underline, v2 highlighter marker, v3 sticker pop, v4 label tape'); ap.add_argument('--subtitle-style', default='v1', choices=['v1', 'v2', 'v3', 'v4'], help='v1 classic, v2 karaoke (spoken word in yellow), v3 pop (3 words, caps), v4 cinematic (gold serif, words fade in)'); ap.add_argument('--parallax', default='off', choices=['off', 'on'], help='slow camera drift with depth parallax on still scenes'); ap.add_argument('--parallax-strength', type=float, default=1.0); ap.add_argument('--no-lists', action='store_true', help='do not add one editorial per list item')
 a = ap.parse_args()
 work = a.workdir or os.path.splitext(a.out)[0]+'_work'; os.makedirs(work, exist_ok=True)
 def sh(cmd): return subprocess.run(cmd, check=True, capture_output=True, text=True)
@@ -159,10 +159,28 @@ if a.grain > 0:
         grain_tex.append((n_*(3.2*a.grain))[..., None])   # +-~3 levels at grain 1.0, soft (low spatial frequency => cheap to encode)
 grain_every = max(1, int(round(fps/8)))
 pr = subprocess.Popen(cmd, stdin=subprocess.PIPE); cap.set(cv2.CAP_PROP_POS_MSEC, start*1000); n = int(dur*fps); t_wall = time.time()
+PX = None
+if a.parallax == 'on':
+    import parallax as PXM, bisect
+    sb = [start]+sorted(c for c in cuts if start < c < start+dur)+[start+dur]; cap2 = cv2.VideoCapture(a.inp); PX = {'sb': sb, 'cur': -1, 'scene': None, 'n': 0}
+    def px_prepare(si):
+        t0, t1 = sb[si], sb[si+1]; PX['scene'] = None
+        if t1-t0 < 1.0: return
+        fr_ = []
+        for tt in (t0+min(0.25, (t1-t0)*0.2), (t0+t1)/2, t1-0.12):
+            cap2.set(cv2.CAP_PROP_POS_MSEC, tt*1000); ok_, f_ = cap2.read()
+            if not ok_: return
+            fr_.append(f_)
+        if PXM.is_still(fr_): PX['scene'] = PXM.Scene(fr_[0], seed=si*7+1, strength=a.parallax_strength); PX['n'] += 1
 for i in range(n):
     ok, fr = cap.read()
     if not ok: break
     t = start+i/fps
+    if PX is not None:
+        si = max(0, min(len(PX['sb'])-2, bisect.bisect_right(PX['sb'], t)-1))
+        if si != PX['cur']: PX['cur'] = si; px_prepare(si)
+        if PX['scene'] is not None:
+            t0_, t1_ = PX['sb'][si], PX['sb'][si+1]; fr = PX['scene'].render(fr, min(1, max(0, (t-t0_)/(t1_-t0_))))
     if subs: subs.apply(fr, t)
     for ed, p in objs:
         if p['t0'] <= t < p['t1']:
@@ -175,3 +193,4 @@ for i in range(n):
     pr.stdin.write(fr.tobytes())
     if i % 600 == 0 and i: print(f'  {i}/{n} frames ({time.time()-t_wall:.0f}s)', flush=True)
 pr.stdin.close(); pr.wait(); print('wrote', a.out)
+if PX is not None: print(f"parallax on {PX['n']} still scenes")

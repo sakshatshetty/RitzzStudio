@@ -46,6 +46,8 @@ python scripts/polish.py in.mp4 out.mp4 [options]
 --click-every 3,4             mouse click on every 3rd-4th image change (range, random)
 --scene-every 3               no run of 3 consecutive scenes may be without an editorial (a scene that already has one gets nothing new)
 --no-lists                    do not add one editorial per list item
+--parallax off|on             slow camera drift + depth parallax on still scenes (default off; scenes that already move are skipped)
+--parallax-strength 1.0       0.5 = subtle, 1.5 = strong
 --grain 0.5 --crf 20 --max-mbps 8   grain amount, quality, bitrate ceiling
 --min-gap 1.2                 minimum seconds between numbers/places
 --strength 1.0                gradient overlay strength
@@ -87,6 +89,9 @@ python scripts/polish.py in.mp4 out.mp4 [options]
 - **Several people:** when a sentence names 2+ people ("Steve Jobs and Tim Cook"), each full name gets its own callout as it is spoken (works for "and", "or" and comma lists).
 - **Punctuation:** a callout inside a question ends with "?", one ending an exclamation ends with "!".
 - **Subtitle size:** all four subtitle styles are 50% smaller than before.
+
+## Parallax
+`--parallax on` finds still scenes (between image changes), builds a soft depth map and drifts the camera slowly with near parts moving further than far parts. Flat art: figures/objects near, plain background far. Photo/painted scenes: detail and the lower picture near. The burned-in caption band stays still; editorials and subtitles are added on top afterwards, so they never move. No model download needed (OpenCV only). Limits: the depth map is heuristic (not a neural depth model), so keep strength 0.5 to 1.0; tiny smearing may show at object edges.
 
 ## Choosing styles
 - History or documentary: editorial `v1` or `v4`, subtitles `v1` or `v4`, preset `vintage_history`.
