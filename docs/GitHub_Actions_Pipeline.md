@@ -496,13 +496,19 @@ and approval flow have passed validation. V1 is the first actual public video.
 
 **RITZZ Polish Video** (`ritzz-creative-polish.yml`) feeds from a finished
 **RITZZ Creative Package Production_V2** run. Enter that run's ID; the workflow
-checks it is a successful V2 run, downloads its `ritzz-review-video-*` artifact,
-and runs `tools/video_polish/scripts/polish.py`, which adds handwritten
+checks it is a successful V2 run, restores that run's project checkpoint,
+and runs `tools/video_polish/scripts/polish.py` on its rendered video, which adds handwritten
 underlined editorial callouts (numbers, years, places, names, list items), text
 sound effects with a mouse click every 3-4 scene changes, optional English
 subtitles, and a colour grade with a light film grain. The result is uploaded as
-the `ritzz-polished-video-<project_id>` artifact (MP4 plus `.srt`, 30 days). It
-does not upload to YouTube; the existing approval workflow is unchanged.
+the `ritzz-polished-video-<project_id>` artifact (MP4 plus `.srt`, 30 days), and
+the polished video replaces the rendered video inside a new
+`ritzz-creative-production-<project_id>-checkpoint` artifact. The polish run
+does not upload to YouTube. To publish the polished version, dispatch **RITZZ
+Private Upload Approval** from `main` with the *polish* run ID as
+`source_run_id`; it accepts successful polish runs as well as production runs.
+The saved technical QA result is from the original render; the polish run only
+re-checks duration, resolution, H.264/yuv420p and audio.
 
 Inputs: `source_run_id`, `subtitles` (auto/on/off), `grade_preset`, optional
 `name_fixes` (`Misheard=Correct,...`) and `exclude_names`. Dependencies live in

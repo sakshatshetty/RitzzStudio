@@ -23,7 +23,8 @@ def test_polish_workflow_feeds_from_v2_run_and_never_uploads_to_youtube():
     assert inputs["subtitles"]["options"] == ["auto", "on", "off"]
     assert workflow["permissions"] == {"actions": "read", "contents": "read"}
     assert "RITZZ Creative Package Production_V2" in text
-    assert "ritzz-review-video-*" in text
+    assert "ritzz-creative-production-" in text
+    assert "-checkpoint" in text
     assert "polish-sound-effects" in text
     assert "GOOGLE_" not in text
     assert "run_private_upload_stage" not in text
@@ -31,10 +32,12 @@ def test_polish_workflow_feeds_from_v2_run_and_never_uploads_to_youtube():
     assert "secrets." not in text
     required = [
         "Validate inputs and the source run",
-        "Download the review video from the V2 run",
+        "Download and restore the V2 project checkpoint",
         "Prepare handwriting font and sound effects",
         "Polish the video",
         "Verify the polished video",
+        "Save the polished video into a new project checkpoint",
+        "Upload the polished project checkpoint",
         "Upload the polished video",
     ]
     positions = [text.index(step) for step in required]
@@ -90,3 +93,20 @@ def test_prepare_rejects_unsafe_archives(tmp_path, name):
         bundle.writestr(name, b"x")
     with pytest.raises(ValueError):
         prepare(archive, tmp_path / "out")
+
+
+def test_approval_workflow_accepts_polish_runs_and_uploads_the_polished_checkpoint():
+    approval = Path(".github/workflows/ritzz-creative-approval-upload.yml").read_text(encoding="utf-8")
+    polish = POLISH.read_text(encoding="utf-8")
+
+    assert ".github/workflows/ritzz-creative-polish.yml" in approval
+    assert ".path == $polish_workflow" in approval
+    assert '.event == "workflow_dispatch" and .conclusion == "success"' in approval
+    # the polish run publishes the checkpoint under the exact name the approval workflow downloads
+    assert "name: ritzz-creative-production-${{ steps.source.outputs.project_id }}-checkpoint" in polish
+    assert "name: ritzz-creative-production-${{ inputs.project_id }}-checkpoint" in approval
+    # the polished file replaces the video both packaging and upload read
+    assert 'cp -- "$output" "$VIDEO"' in polish
+    assert "video/ritzz_test.mp4" in polish
+    assert Path("scripts/package_creative_production.py").read_text(encoding="utf-8").count('"video" / "ritzz_test.mp4"') == 1
+    assert Path("scripts/run_private_upload_stage.py").read_text(encoding="utf-8").count('"video" / "ritzz_test.mp4"') == 1
