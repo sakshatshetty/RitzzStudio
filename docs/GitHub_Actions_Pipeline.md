@@ -490,3 +490,32 @@ and approval flow have passed validation. V1 is the first actual public video.
 
 - Add final public-publication approval and the V1-only public release path.
 - Add scheduled M7 analytics collection after a test upload.
+
+
+## Polish video workflow
+
+**RITZZ Polish Video** (`ritzz-creative-polish.yml`) feeds from a finished
+**RITZZ Creative Package Production_V2** run. Enter that run's ID; the workflow
+checks it is a successful V2 run, downloads its `ritzz-review-video-*` artifact,
+and runs `tools/video_polish/scripts/polish.py`, which adds handwritten
+underlined editorial callouts (numbers, years, places, names, list items), text
+sound effects with a mouse click every 3-4 scene changes, optional English
+subtitles, and a colour grade with a light film grain. The result is uploaded as
+the `ritzz-polished-video-<project_id>` artifact (MP4 plus `.srt`, 30 days). It
+does not upload to YouTube; the existing approval workflow is unchanged.
+
+Inputs: `source_run_id`, `subtitles` (auto/on/off), `grade_preset`, optional
+`name_fixes` (`Misheard=Correct,...`) and `exclude_names`. Dependencies live in
+`requirements-polish.txt`, separate from `requirements.txt`.
+
+### Polish sound-effects release
+
+Run **RITZZ Polish Sound Effects Release** once. It synthesises the library
+(`scripts/build_polish_sound_effects.py`: pencil scribble, pop, swish, keyboard
+tick, ping and mouse click, 8 variants each) and publishes it as the permanent
+release with tag `polish-sound-effects` and asset
+`ritzz-polish-sound-effects.zip`. The workflow refuses to run if the release or
+tag already exists, never deletes or overwrites it, and reports whether GitHub's
+*Immutable releases* setting protects it. `delete_workflow.ps1` also refuses to
+delete the `polish-sound-effects` release/tag. The polish workflow fails clearly
+until the release exists.

@@ -1,0 +1,94 @@
+name: RITZZ Polish Sound Effects Release
+run-name: RITZZ Polish Sound Effects Release
+
+# Run ONCE. Generates the synthesised sound-effects library used by the polish workflow and
+# publishes it as the permanent `polish-sound-effects` release. It refuses to run if that
+# release already exists, so the published library is never replaced.
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_create_permanent_release:
+        description: Confirm creating the permanent polish-sound-effects release (cannot be re-run)
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ritzz-polish-sfx-release
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Build and publish the polish sound-effects library
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Require explicit confirmation
+        env:
+          CONFIRMED: ${{ inputs.confirm_create_permanent_release }}
+        run: |
+          if [[ "$CONFIRMED" != "true" ]]; then
+            echo "Tick confirm_create_permanent_release to publish the permanent release." >&2
+            exit 1
+          fi
+
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Refuse to replace an existing release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view polish-sound-effects --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release polish-sound-effects already exists and is protected; nothing to do." >&2
+            exit 1
+          fi
+          if git ls-remote --exit-code --tags origin refs/tags/polish-sound-effects >/dev/null 2>&1; then
+            echo "Tag polish-sound-effects already exists; refusing to continue." >&2
+            exit 1
+          fi
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Generate the sound-effects library
+        run: |
+          python -m pip install "numpy>=2.0"
+          python scripts/build_polish_sound_effects.py --output .pipeline-artifacts/polish-sound-effects
+          python scripts/prepare_polish_sound_effects.py \
+            --archive .pipeline-artifacts/polish-sound-effects/ritzz-polish-sound-effects.zip \
+            --output .pipeline-artifacts/polish-sound-effects/verify
+
+      - name: Publish the permanent release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release create polish-sound-effects \
+            .pipeline-artifacts/polish-sound-effects/ritzz-polish-sound-effects.zip \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "RITZZ Polish Sound Effects Library" \
+            --notes "Synthesised, royalty-free sound effects (pencil scribble, pop, swish, keyboard tick, ping, mouse click; 8 variants each) used by the RITZZ Polish Video workflow. Permanent: do not delete or replace." \
+            --latest=false
+
+      - name: Report release protection
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          immutable=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/polish-sound-effects" --jq '.immutable')
+          {
+            echo "## Polish sound-effects release"
+            echo
+            echo "Release tag: \`polish-sound-effects\` (asset \`ritzz-polish-sound-effects.zip\`)"
+            echo "GitHub immutable release: \`$immutable\`"
+            if [[ "$immutable" != "true" ]]; then
+              echo
+              echo "Warning: the release is not immutable. Enable *Immutable releases* in the repository settings to block deletion or replacement on GitHub itself. Until then, \`delete_workflow.ps1\` and this workflow still refuse to delete or replace it."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
