@@ -174,68 +174,96 @@ def merge_keys(evs, keys, key_gap=8.0, max_density=20.0):
     res.sort(key=lambda e: e['t0']); return res
 
 
-LIST_SKIP = START_STOP | {'etc', 'both', 'such', 'like', 'including', 'among', 'about', 'over', 'under', 'into', 'than', 'more', 'less', 'very', 'had', 'has', 'have', 'did', 'does', 'do', 'can', 'could', 'would', 'will', 'may', 'might', 'must', 'should', 'not'}
-def extract_lists(words, exclude=(), max_items=6):
-    """Sentences that LIST things ('walls, roads, tanks and fields') -> one editorial per item, timed to when the item is narrated."""
+LIST_SKIP = START_STOP | {'etc', 'both', 'such', 'like', 'including', 'among', 'about', 'over', 'under', 'into', 'than', 'more', 'less', 'very', 'had', 'has', 'have', 'did', 'does', 'do', 'can', 'could', 'would', 'will', 'may', 'might', 'must', 'should', 'not', 'your', 'our', 'my', 'you', 'we', 'i', 'them', 'us', 'also', 'then', 'both', 'either', 'neither', 'past', 'across', 'around', 'near', 'out', 'up', 'down', 'off', 'about'}
+DETERMINERS = {'a', 'an', 'the', 'some', 'many', 'more', 'their', 'his', 'her', 'our', 'your', 'my', 'its', 'these', 'those', 'this', 'that'}
+def _lead_tail(ks, low, raw):
+    """last content word(s) of a long lead-in segment: two words only when they follow a determiner ('past a puppy video' -> puppy video),
+    otherwise one ('They looked at feedback' -> feedback; 'learn from what you click' -> click)."""
+    if len(ks) >= 2 and ks[-1]-ks[-2] == 1 and ks[-2] > 0 and (low[ks[-2]-1] in DETERMINERS or clean(raw[ks[-2]])[:1].isupper()) and not low[ks[-2]].endswith(('ed', 'ing')): return ks[-2:]
+    return ks[-1:]
+def extract_lists(words, exclude=(), max_items=8):
+    """Sentences that LIST things ('puppy video, wedding photo, and a beach trip'; 'funny, kind, and generous') -> one editorial per item,
+    timed to when the item is narrated, so every item of a list pops up."""
     ex = {e.lower() for e in exclude}; out = []; n = len(words); i = 0
     raw = [w['word'].strip() for w in words]; low = [plain(clean(r)) for r in raw]
     while i < n:
         j = i
         while j < n and not raw[j].endswith(('.', '!', '?', ';', ':')): j += 1
         sent = list(range(i, min(j+1, n))); i = j+1
-        # split into segments at commas and at and/or
         segs = []; cur = []
         for k in sent:
             if low[k] in ('and', 'or') and cur: segs.append(cur); cur = []; continue
             cur.append(k)
             if raw[k].endswith(','): segs.append(cur); cur = []
         if cur: segs.append(cur)
-        # find the longest run of >=3 short segments
-        best = []; run = []
-        for sg in segs:
-            core = [k for k in sg if low[k] and low[k] not in LIST_SKIP and len(low[k]) >= 3]
-            if sg and len(sg) <= 3 and core and not any(low[k].endswith('ly') for k in sg): run.append(sg)
-            else:
-                if len(run) > len(best): best = run
-                run = []
-        if len(run) > len(best): best = run
-        if len(best) < 3: continue
+        core = lambda sg: [k for k in sg if low[k] and low[k] not in LIST_SKIP and len(low[k]) >= 3]
+        # a list = >=3 consecutive segments; the first may be a long lead-in, the rest are short noun phrases
+        best = []
+        for a in range(len(segs)):
+            if not core(segs[a]): continue
+            run = [segs[a]]
+            for b in range(a+1, len(segs)):
+                sg = segs[b]
+                if core(sg) and (len(sg) <= 4 or b == len(segs)-1) and not any(low[k].endswith('ly') for k in sg[:2]): run.append(sg)
+                else: break
+            if len(run) > len(best): best = run
+        if len(best) < 3 or sum(1 for sg in best[:-1] if raw[sg[-1]].endswith(',')) < 2: continue
         items = []
         for idx, sg in enumerate(best):
-            ks = [k for k in sg if low[k] and low[k] not in LIST_SKIP and len(low[k]) >= 3]
-            if idx == 0: ks = ks[-1:] if not (len(ks) >= 2 and clean(raw[ks[-2]])[:1].isupper()) else ks[-2:]   # lead-in words: keep only the item itself
-            elif idx == len(best)-1 and len(ks) > 2: ks = ks[:2]
-            else: ks = ks[:2]
+            ks = core(sg)
+            if idx == 0: ks = _lead_tail(ks, low, raw) if len(sg) > 3 else ks[:3]
+            elif idx == len(best)-1:      # last item: leading content words up to the first connector ('generous for the entire evening' -> generous)
+                lead = []
+                for k in sg:
+                    if low[k] in LIST_SKIP and lead: break
+                    if low[k] and low[k] not in LIST_SKIP: lead.append(k)
+                ks = lead[:3] if not any(low[k].endswith(('ly', 'ed', 'ing')) and k != lead[0] for k in lead) else lead[:1]
+            else: ks = ks[:3]
             if not ks: continue
             txt = ' '.join(clean(raw[k]) for k in ks).strip(' .,')
-            if txt and len(ks) <= 2 and not any(low[k].endswith(('ed', 'ing')) and idx != 0 for k in ks) and not any(e in txt.lower() for e in ex): items.append(dict(kind='key', text=txt, t0=words[ks[0]]['start'], t1=words[ks[-1]]['end'], list=True))
-        if len(items) >= 3: out += items[:max_items]
+            if txt and not any(e in txt.lower() for e in ex): items.append(dict(kind='key', text=txt, t0=words[ks[0]]['start'], t1=words[ks[-1]]['end'], list=True, score=5))
+        if len(items) >= 3:
+            items = items[:max_items]
+            for q, it in enumerate(items): it['show_until'] = (items[q+1]['t0']-0.02) if q+1 < len(items) else it['t1']+1.4   # each item stays only until the next one is spoken
+            out += items
     return out
 
-IMPORTANT_STOP = LIST_SKIP | set('something everything anything important different possible together actually although another because between historians historical certainly basically eventually remember'.split())
+IMPORTANT_STOP = LIST_SKIP | set("""something everything anything important different possible together actually although another because between historians historical certainly
+basically eventually remember otherwise imagine think pause again explains creates behaves describes decide cannot close comment answer wonderful uncomfortable confusing terrible sometimes probably especially exactly honestly literally really simply maybe perhaps
+better worse through without within before after really should always never often usually generally definitely entirely completely absolutely nothing someone anyone everyone
+keeps keep inside outside single whole right happens happen first second third forces force drive drives gives given takes taken makes made comes came goes going
+getting started starts start works work means mean tells told asks asked shows shown looks looked seems seem begins begin needs need wants want turns turned becomes become
+whatever whenever wherever however therefore meanwhile instead whether either neither already almost enough rather quite several certain particular specific example another""".split())
+def _content(l): return len(l) >= 6 and l not in IMPORTANT_STOP and not l.endswith(('ly', 'ing', 'ed')) or (len(l) >= 8 and l not in IMPORTANT_STOP and not l.endswith('ly'))
 def extract_important(words, places_extra=(), exclude=()):
-    """Fallback pool of 'important words' (capitalised names, long distinctive words) used to fill scenes that have no editorial."""
+    """Pool of important words: capitalised names, abbreviations, and the script's recurring key terms (words said 2+ times), ranked by value.
+    Used to fill scenes that would otherwise have no editorial."""
     gaz = set(); sf = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'data', 'places_seed.txt')
     if os.path.exists(sf): gaz |= {l.strip().lower() for l in open(sf, encoding='utf8') if l.strip()}
     gaz |= {p.lower() for p in places_extra}; ex = {e.lower() for e in exclude}; out = []
-    raw = [w['word'].strip() for w in words]
+    raw = [w['word'].strip() for w in words]; low = [plain(clean(r)) for r in raw]
+    from collections import Counter
+    freq = Counter(l for l in low if _content(l))
+    months = {'january', 'february', 'march', 'april', 'june', 'july', 'august', 'september', 'october', 'november', 'december'}
     for i, w in enumerate(words):
-        t = clean(raw[i]); l = plain(t)
-        if not t or len(l) < 4 or l in IMPORTANT_STOP or l in gaz or any(e in l for e in ex): continue
+        t = clean(raw[i]); l = low[i]
+        if not t or len(l) < 3 or l in IMPORTANT_STOP or any(e in l for e in ex): continue
         sent_start = i == 0 or raw[i-1].endswith(('.', '!', '?'))
-        if (t[0].isupper() and not sent_start and l not in ('january', 'february', 'march', 'april', 'june', 'july', 'august', 'september', 'october', 'november', 'december')) or len(l) >= 9:
-            out.append(dict(kind='key', text=t.strip(' .,'), t0=w['start'], t1=w['end'], score=2 if t[0].isupper() else 1))
+        if t.isupper() and len(t) >= 3 and l not in gaz: out.append(dict(kind='key', text=t.strip(' .,'), t0=w['start'], t1=w['end'], score=4)); continue
+        if t[0].isupper() and not sent_start and l not in months and len(l) >= 4: out.append(dict(kind='key', text=t.strip(' .,'), t0=w['start'], t1=w['end'], score=3.5)); continue
+        if len(l) >= 4 and l.isalpha() and l not in IMPORTANT_STOP and not _content(l) and not l.endswith(('ly', 'ing', 'ed')) and not sent_start:
+            out.append(dict(kind='key', text=t.strip(' .,'), t0=w['start'], t1=w['end'], score=0.1)); continue   # last-resort filler (only used to keep the 3-scene rule)
+        if _content(l) and not sent_start:
+            if freq[l] >= 2 or len(l) >= 9: out.append(dict(kind='key', text=t.strip(' .,'), t0=w['start'], t1=w['end'], score=1.0+min(freq[l], 6)*0.5+(0.5 if len(l) >= 9 else 0)))
+            else: out.append(dict(kind='key', text=t.strip(' .,'), t0=w['start'], t1=w['end'], score=0.4))   # last-resort filler so no 3 scenes in a row go without an editorial
     return out
 
-def scene_fill(base, cands, cuts, t0, t1, every=(3, 4), seed=3, min_dist=1.5):
-    """Walk the scenes (image changes). A scene that already has an editorial gets nothing new. After every 3-4 scenes with none, add one
-    from `cands` (best-scoring candidate inside that scene)."""
-    rnd = random.Random(seed); b = [t0]+[c for c in sorted(cuts) if t0 < c < t1]+[t1]; res = list(base); since = 0; target = rnd.randint(*every); added = 0
-    for s0, s1 in zip(b[:-1], b[1:]):
-        if any(s0 <= e['t0'] < s1 for e in res): since = 0; target = rnd.randint(*every); continue
-        since += 1
-        if since < target: continue
-        c = [x for x in cands if s0 <= x['t0'] < s1-0.4 and all(abs(x['t0']-e['t0']) > min_dist for e in res)]
-        if c:
-            best = max(c, key=lambda x: (x.get('score', 3 if x['kind'] == 'key' else 2), -x['t0'])); res.append(best); added += 1; since = 0; target = rnd.randint(*every)
-    res.sort(key=lambda e: e['t0']); return res, added
+def scene_bounds(cuts, t0, t1):
+    b = [t0]+[c for c in sorted(cuts) if t0 < c < t1]+[t1]; return list(zip(b[:-1], b[1:]))
+def uncovered_runs(scenes, covered_t, min_gap=3):
+    """scene indices where a run of `min_gap` consecutive scenes has no editorial; returns the scene to fill for each run (the min_gap-th one)."""
+    has = [any(s0 <= t < s1 for t in covered_t) for s0, s1 in scenes]; need = []; run = 0
+    for k, h in enumerate(has):
+        run = 0 if h else run+1
+        if run >= min_gap: need.append(k); run = 0
+    return need

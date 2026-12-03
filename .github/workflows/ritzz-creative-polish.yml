@@ -13,6 +13,26 @@ on:
         description: Successful RITZZ Creative Package Production_V2 run ID that holds the review video
         required: true
         type: string
+      editorial_style:
+        description: "Editorial callout style: V1 handwritten + underline, V2 highlighter marker, V3 sticker pop, V4 label tape"
+        required: true
+        type: choice
+        options:
+          - V1_handwritten_underline
+          - V2_highlighter_marker
+          - V3_sticker_pop
+          - V4_label_tape
+        default: V1_handwritten_underline
+      subtitle_style:
+        description: "Subtitle style: V1 classic, V2 karaoke (spoken word yellow), V3 pop (3 words, caps), V4 cinematic (gold serif); V2-V4 show words as spoken"
+        required: true
+        type: choice
+        options:
+          - V1_classic
+          - V2_karaoke
+          - V3_pop
+          - V4_cinematic
+        default: V1_classic
       subtitles:
         description: English subtitles - auto skips burn-in when captions already exist
         required: true
@@ -33,6 +53,15 @@ on:
           - cool_documentary
           - natural_pop
         default: warm_cinematic
+      grade_strength:
+        description: Colour grade strength - use 0.5 for flat white-background (stickman) videos
+        required: true
+        type: choice
+        options:
+          - "0.5"
+          - "0.75"
+          - "1.0"
+        default: "1.0"
       name_fixes:
         description: "Optional spelling fixes for misheard names, e.g. Kunane=Kunene,Ughab=Ugab"
         required: false
@@ -138,27 +167,14 @@ jobs:
       - name: Set up FFmpeg and FFprobe
         uses: ./.github/actions/setup-ffmpeg
 
-      - name: Prepare handwriting font and sound effects
+      - name: Prepare sound effects
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/polish-fonts"
-          curl --fail --location --retry 2 --connect-timeout 10 --max-time 60 \
-            "https://raw.githubusercontent.com/google/fonts/45e3d5269e4a17d823f6d84470bc084dc5ae46f6/ofl/caveat/Caveat%5Bwght%5D.ttf" \
-            --output "$RUNNER_TEMP/polish-fonts/Caveat.ttf"
-          curl --fail --location --retry 2 --connect-timeout 10 --max-time 60 \
-            "https://raw.githubusercontent.com/google/fonts/45e3d5269e4a17d823f6d84470bc084dc5ae46f6/ofl/caveat/OFL.txt" \
-            --output "$RUNNER_TEMP/polish-fonts/OFL.txt"
-          echo "POLISH_FONT=$RUNNER_TEMP/polish-fonts/Caveat.ttf" >> "$GITHUB_ENV"
           mkdir -p .pipeline-artifacts
-          gh release download polish-sound-effects \
-            --repo "$GITHUB_REPOSITORY" \
-            --pattern ritzz-polish-sound-effects.zip \
-            --dir .pipeline-artifacts
-          python scripts/prepare_polish_sound_effects.py \
-            --archive .pipeline-artifacts/ritzz-polish-sound-effects.zip \
-            --output .pipeline-artifacts/polish-sound-effects
+          gh release download polish-sound-effects             --repo "$GITHUB_REPOSITORY"             --pattern ritzz-polish-sound-effects.zip             --dir .pipeline-artifacts
+          python scripts/prepare_polish_sound_effects.py             --archive .pipeline-artifacts/ritzz-polish-sound-effects.zip             --output .pipeline-artifacts/polish-sound-effects
 
       - name: Cache the speech-recognition model
         uses: actions/cache@v4
@@ -172,13 +188,19 @@ jobs:
           PROJECT_ID: ${{ steps.source.outputs.project_id }}
           SUBTITLES: ${{ inputs.subtitles }}
           GRADE_PRESET: ${{ inputs.grade_preset }}
+          GRADE_STRENGTH: ${{ inputs.grade_strength }}
+          EDITORIAL_STYLE: ${{ inputs.editorial_style }}
+          SUBTITLE_STYLE: ${{ inputs.subtitle_style }}
           NAME_FIXES: ${{ inputs.name_fixes }}
           EXCLUDE_NAMES: ${{ inputs.exclude_names }}
         run: |
           set -euo pipefail
           mkdir -p .pipeline-artifacts/polished
           output=".pipeline-artifacts/polished/${PROJECT_ID}_polished.mp4"
-          args=(--subtitles "$SUBTITLES" --preset "$GRADE_PRESET" --font "$POLISH_FONT"
+          editorial_style=$(echo "${EDITORIAL_STYLE%%_*}" | tr 'A-Z' 'a-z')
+          subtitle_style=$(echo "${SUBTITLE_STYLE%%_*}" | tr 'A-Z' 'a-z')
+          args=(--subtitles "$SUBTITLES" --preset "$GRADE_PRESET" --strength "$GRADE_STRENGTH"
+            --editorial-style "$editorial_style" --subtitle-style "$subtitle_style"
             --sfx-dir .pipeline-artifacts/polish-sound-effects
             --workdir .pipeline-artifacts/polish-work)
           if [[ -n "$NAME_FIXES" ]]; then args+=(--fix "$NAME_FIXES"); fi
