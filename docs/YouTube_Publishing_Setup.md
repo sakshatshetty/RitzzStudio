@@ -57,3 +57,19 @@ result = engine.publish_project(
 ```
 
 This guards against an orchestration call implicitly approving its own upload. A live upload still requires deliberate use of the configured OAuth provider and is not run by offline tests.
+
+## Uploading a Claude video release
+
+`creative_package_Claude_Video.bat` creates a GitHub release from the single
+`.mp4` and Flow-ready `.txt` in
+`D:\AIStudio\Projects\Ritzz\Default\Ritzz_4_Master_Prompts\temp_claude`.
+The release tag comes from the text's `#Project ID` section; the release assets
+are named `Video.mp4` and `Flow_Ready.txt`.
+
+Run the `Upload_Claude_Video` workflow on `main`, provide that release tag,
+select the YouTube channel, and confirm private-upload approval after reviewing
+the video. The text must contain non-empty `#Title`, `#Description`, and `#Tags`
+sections. Put one tag on each line. `#Category ID`, `#Made for kids`, and
+`#Notify subscribers` are optional; they default to `27`, `false`, and `true`.
+This workflow always uploads privately. Its channel verification requires
+YouTube upload and read-only OAuth scopes.
