@@ -1,9 +1,11 @@
 name: RITZZ Polish Video
 run-name: RITZZ Polish Video - V2 run ${{ inputs.source_run_id }}
 
-# Feeds from a finished "RITZZ Creative Package Production_V2" run: downloads its review MP4,
-# adds handwritten editorial callouts, sound effects, subtitles and a colour grade, and uploads
-# the polished MP4. It does not upload to YouTube.
+# Feeds from a finished "RITZZ Creative Package Production_V2" run: restores its project checkpoint,
+# adds handwritten editorial callouts, sound effects, subtitles and a colour grade to the rendered
+# video, and saves a new checkpoint holding the polished video. The RITZZ Private Upload Approval
+# workflow accepts this run as its source, so the polished video is what gets uploaded after your
+# review. This workflow itself never uploads to YouTube.
 on:
   workflow_dispatch:
     inputs:
@@ -57,6 +59,13 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
 
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-polish.txt
+
       - name: Validate inputs and the source run
         env:
           GH_TOKEN: ${{ github.token }}
@@ -85,35 +94,43 @@ jobs:
             exit 1
           fi
 
-      - name: Download the review video from the V2 run
+      - name: Download and restore the V2 project checkpoint
         id: source
         env:
           GH_TOKEN: ${{ github.token }}
           SOURCE_RUN_ID: ${{ inputs.source_run_id }}
         run: |
           set -euo pipefail
-          mkdir -p .pipeline-artifacts/source
+          artifacts_json=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${SOURCE_RUN_ID}/artifacts?per_page=100")
+          mapfile -t names < <(echo "$artifacts_json" | python -c "
+          import json, re, sys
+          for a in json.load(sys.stdin)['artifacts']:
+              m = re.fullmatch(r'ritzz-creative-production-([A-Za-z0-9][A-Za-z0-9_-]{0,79})-checkpoint', a['name'])
+              if m and not a['expired']:
+                  print(m.group(1))
+          ")
+          if [[ "${#names[@]}" -ne 1 ]]; then
+            echo "Expected exactly one unexpired project checkpoint in run $SOURCE_RUN_ID; found ${#names[@]}." >&2
+            exit 1
+          fi
+          project_id="${names[0]}"
+          mkdir -p .pipeline-artifacts/source projects
           gh run download "$SOURCE_RUN_ID" --repo "$GITHUB_REPOSITORY" \
-            --pattern 'ritzz-review-video-*' --dir .pipeline-artifacts/source
-          mapfile -d '' videos < <(find .pipeline-artifacts/source -type f -name '*.mp4' -print0)
-          if [[ "${#videos[@]}" -ne 1 ]]; then
-            echo "Expected exactly one review MP4 in run $SOURCE_RUN_ID; found ${#videos[@]}." >&2
+            --name "ritzz-creative-production-${project_id}-checkpoint" --dir .pipeline-artifacts/source
+          archive=.pipeline-artifacts/source/project.tar.gz
+          test -s "$archive" || { echo "The source checkpoint archive is missing or empty." >&2; exit 1; }
+          mapfile -t roots < <(tar -tzf "$archive" | cut -d/ -f1 | sort -u)
+          if [[ "${#roots[@]}" -ne 1 || "${roots[0]}" != "${project_id}"_* ]]; then
+            echo "The checkpoint archive does not contain exactly the project $project_id." >&2
             exit 1
           fi
-          project_id=$(basename "${videos[0]}" .mp4)
-          if [[ ! "$project_id" =~ ^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$ ]]; then
-            echo "Review video name is not a valid project ID." >&2
-            exit 1
-          fi
-          echo "video=${videos[0]}" >> "$GITHUB_OUTPUT"
+          tar -xzf "$archive" -C projects
+          project_dir="projects/${roots[0]}"
+          video="$project_dir/video/ritzz_test.mp4"
+          test -s "$video" || { echo "The checkpoint has no rendered video: $video" >&2; exit 1; }
           echo "project_id=$project_id" >> "$GITHUB_OUTPUT"
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-          cache: pip
-          cache-dependency-path: requirements-polish.txt
+          echo "project_dir=$project_dir" >> "$GITHUB_OUTPUT"
+          echo "video=$video" >> "$GITHUB_OUTPUT"
 
       - name: Install polish dependencies
         run: python -m pip install -r requirements-polish.txt
@@ -176,15 +193,56 @@ jobs:
           set -euo pipefail
           output=".pipeline-artifacts/polished/${PROJECT_ID}_polished.mp4"
           test -s "$output" || { echo "Polished MP4 is missing or empty." >&2; exit 1; }
-          source_duration=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$INPUT_VIDEO")
-          polished_duration=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$output")
-          python - "$source_duration" "$polished_duration" <<'PY'
-          import sys
-          source, polished = float(sys.argv[1]), float(sys.argv[2])
-          if abs(source - polished) > 1.5:
-              raise SystemExit(f"Duration changed too much: {source:.2f}s -> {polished:.2f}s")
-          print(f"Duration OK: {source:.2f}s -> {polished:.2f}s")
+          python - "$INPUT_VIDEO" "$output" <<'PY'
+          import json, subprocess, sys
+
+          def probe(path):
+              data = json.loads(subprocess.check_output(
+                  ["ffprobe", "-v", "error", "-show_entries",
+                   "stream=codec_type,codec_name,pix_fmt,width,height:format=duration",
+                   "-of", "json", path]))
+              video = next(s for s in data["streams"] if s["codec_type"] == "video")
+              audio = [s for s in data["streams"] if s["codec_type"] == "audio"]
+              return video, audio, float(data["format"]["duration"])
+
+          sv, sa, sd = probe(sys.argv[1])
+          pv, pa, pd = probe(sys.argv[2])
+          if abs(sd - pd) > 1.5:
+              raise SystemExit(f"Duration changed too much: {sd:.2f}s -> {pd:.2f}s")
+          if (sv["width"], sv["height"]) != (pv["width"], pv["height"]):
+              raise SystemExit("Resolution changed.")
+          if pv["codec_name"] != "h264" or pv["pix_fmt"] != "yuv420p":
+              raise SystemExit(f"Unexpected video format: {pv['codec_name']} {pv['pix_fmt']}")
+          if sa and not pa:
+              raise SystemExit("The polished video lost its audio track.")
+          print(f"Verified: {sd:.2f}s -> {pd:.2f}s, {pv['width']}x{pv['height']} {pv['codec_name']} {pv['pix_fmt']}.")
           PY
+
+      - name: Save the polished video into a new project checkpoint
+        env:
+          PROJECT_ID: ${{ steps.source.outputs.project_id }}
+          PROJECT_DIR: ${{ steps.source.outputs.project_dir }}
+          VIDEO: ${{ steps.source.outputs.video }}
+          SOURCE_RUN_ID: ${{ inputs.source_run_id }}
+        run: |
+          set -euo pipefail
+          output=".pipeline-artifacts/polished/${PROJECT_ID}_polished.mp4"
+          original_sha=$(sha256sum "$VIDEO" | cut -d' ' -f1)
+          cp -- "$output" "$VIDEO"
+          polished_sha=$(sha256sum "$VIDEO" | cut -d' ' -f1)
+          mkdir -p "$PROJECT_DIR/polish" .pipeline-artifacts/checkpoint
+          printf '{"source_run_id": "%s", "polish_run_id": "%s", "original_video_sha256": "%s", "polished_video_sha256": "%s"}\n' \
+            "$SOURCE_RUN_ID" "$GITHUB_RUN_ID" "$original_sha" "$polished_sha" > "$PROJECT_DIR/polish/polish_report.json"
+          tar -czf .pipeline-artifacts/checkpoint/project.tar.gz -C projects "$(basename "$PROJECT_DIR")"
+
+      - name: Upload the polished project checkpoint
+        uses: actions/upload-artifact@v4
+        with:
+          name: ritzz-creative-production-${{ steps.source.outputs.project_id }}-checkpoint
+          path: .pipeline-artifacts/checkpoint/project.tar.gz
+          if-no-files-found: error
+          include-hidden-files: true
+          retention-days: 30
 
       - name: Upload the polished video
         uses: actions/upload-artifact@v4
@@ -208,9 +266,15 @@ jobs:
             echo
             echo "Project: \`$PROJECT_ID\` (from V2 run \`$SOURCE_RUN_ID\`)"
             echo
-            echo "Download the \`ritzz-polished-video-$PROJECT_ID\` artifact (MP4 plus English .srt). This run does not upload to YouTube."
+            echo "Download the \`ritzz-polished-video-$PROJECT_ID\` artifact (MP4 plus English .srt) and review it. This run does not upload to YouTube."
             echo
             echo '```powershell'
             echo "gh run download $RUN_ID --repo ${GITHUB_REPOSITORY} --name ritzz-polished-video-$PROJECT_ID --dir \"\$env:USERPROFILE\\Downloads\""
             echo '```'
+            echo
+            echo "To publish this polished version, dispatch the RITZZ Private Upload Approval workflow from main with source_run_id \`$RUN_ID\` (this run), project ID \`$PROJECT_ID\`, your channel and explicit approval."
+            echo
+            echo "Approval workflow: https://github.com/${GITHUB_REPOSITORY}/actions/workflows/ritzz-creative-approval-upload.yml"
+            echo
+            echo "Note: the saved technical QA result is from the original render; the polished video was re-checked for duration, resolution, H.264/yuv420p and audio only."
           } >> "$GITHUB_STEP_SUMMARY"
