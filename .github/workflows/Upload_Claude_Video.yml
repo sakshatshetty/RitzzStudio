@@ -1,0 +1,119 @@
+name: Upload_Claude_Video
+run-name: Upload_Claude_Video - ${{ inputs.release_tag }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: GitHub release tag containing one Flow-ready TXT and one MP4
+        required: true
+        type: string
+      youtube_channel:
+        description: YouTube channel selected for the private upload
+        required: true
+        type: choice
+        options:
+          - Ritzz-Explains
+          - RitzzHistory
+          - RitzzTech1
+      approve_private_upload:
+        description: Confirm that you reviewed the video and approve its private upload
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: claude-video-upload-${{ inputs.release_tag }}
+  cancel-in-progress: false
+
+jobs:
+  validate-approval:
+    name: Validate owner approval
+    if: ${{ github.ref == 'refs/heads/main' && github.actor == github.repository_owner }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require explicit owner approval and validate release tag
+        env:
+          APPROVE_PRIVATE_UPLOAD: ${{ inputs.approve_private_upload }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$APPROVE_PRIVATE_UPLOAD" != "true" ]]; then
+            echo "Private upload requires explicit approval after video review." >&2
+            exit 1
+          fi
+          if [[ ! "$RELEASE_TAG" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$ ]]; then
+            echo "release_tag contains unsupported characters." >&2
+            exit 1
+          fi
+          {
+            echo "## Claude video upload"
+            echo
+            echo "Approved by @${GITHUB_ACTOR} for release \`${RELEASE_TAG}\`."
+            echo "Selected YouTube channel: \`${{ inputs.youtube_channel }}\`"
+            echo "The video will be uploaded privately."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  upload:
+    name: Upload release video privately
+    needs: validate-approval
+    if: ${{ needs.validate-approval.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      GOOGLE_CLIENT_SECRETS_B64: ${{ secrets.GOOGLE_CLIENT_SECRETS_B64 }}
+      GOOGLE_TOKEN_B64: ${{ inputs.youtube_channel == 'Ritzz-Explains' && secrets.GOOGLE_TOKEN_B64 || inputs.youtube_channel == 'RitzzHistory' && secrets.GOOGLE_TOKEN_RITZZ_HISTORY_B64 || inputs.youtube_channel == 'RitzzTech1' && secrets.GOOGLE_TOKEN_RITZZ_TECH_B64 || '' }}
+      RITZZ_YOUTUBE_CHANNEL: ${{ inputs.youtube_channel }}
+      RITZZ_YOUTUBE_CHANNEL_TITLE: ${{ inputs.youtube_channel == 'Ritzz-Explains' && 'Ritzz' || inputs.youtube_channel == 'RitzzHistory' && 'Ritzz History' || inputs.youtube_channel == 'RitzzTech1' && 'Ritzz Tech' }}
+      RELEASE_TAG: ${{ inputs.release_tag }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install YouTube upload dependencies
+        run: python -m pip install -r requirements.txt
+
+      - name: Download Flow-ready text and MP4 from the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          input_dir=".pipeline-artifacts/claude-video"
+          mkdir -p "$input_dir"
+          gh release download "$RELEASE_TAG" \
+            --repo "$GITHUB_REPOSITORY" \
+            --pattern '*.txt' \
+            --pattern '*.mp4' \
+            --dir "$input_dir"
+
+      - name: Configure YouTube OAuth credentials
+        env:
+          GOOGLE_CLIENT_SECRETS_FILE: ${{ runner.temp }}/youtube-client-secrets.json
+          GOOGLE_TOKEN_FILE: ${{ runner.temp }}/youtube-token.json
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "$GOOGLE_CLIENT_SECRETS_B64" || -z "$GOOGLE_TOKEN_B64" ]]; then
+            echo "YouTube OAuth secrets are missing for the selected channel." >&2
+            exit 1
+          fi
+          printf '%s' "$GOOGLE_CLIENT_SECRETS_B64" | base64 --decode > "$GOOGLE_CLIENT_SECRETS_FILE"
+          printf '%s' "$GOOGLE_TOKEN_B64" | base64 --decode > "$GOOGLE_TOKEN_FILE"
+          python scripts/validate_pipeline_prerequisites.py --youtube-upload
+
+      - name: Validate metadata, verify channel, and upload privately
+        env:
+          GOOGLE_CLIENT_SECRETS_FILE: ${{ runner.temp }}/youtube-client-secrets.json
+          GOOGLE_TOKEN_FILE: ${{ runner.temp }}/youtube-token.json
+        run: python scripts/upload_claude_video.py --input-directory .pipeline-artifacts/claude-video
