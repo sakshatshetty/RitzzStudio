@@ -397,6 +397,24 @@ def merge_dates(words, evs):
     return sorted(out+dates, key=lambda e: e['t0'])
 
 
+QLEAD = {'so', 'and', 'but', 'now', 'then', 'well', 'okay', 'yet', 'still', 'or'}
+def extract_questions(words, min_words=4, max_words=14):
+    """Every question the narration asks ('Why does a country with no sea keep a navy?') as one editorial, shown while it is asked.
+    Leading fillers ('So', 'And') are dropped; very short or very long questions are left out."""
+    out = []; n = len(words); i = 0; raw = [w['word'].strip() for w in words]
+    while i < n:
+        j = i
+        while j < n and not raw[j].endswith(('.', '!', '?', ';', ':')): j += 1
+        if j < n and raw[j].endswith('?'):
+            k = i
+            while k < j and plain(clean(raw[k])) in QLEAD: k += 1
+            ws = [clean(raw[m]) for m in range(k, j+1)]
+            if min_words <= len(ws) <= max_words:
+                out.append(dict(kind='key', text=(lambda t: t[:1].upper()+t[1:])(' '.join(ws).strip(' .,'))+'?', t0=words[k]['start'], t1=words[j]['end'], score=9, question=True))
+        i = j+1
+    return out
+
+
 def punctuate(items, words):
     """add the narration's own punctuation: a callout inside a question ends with '?', one that ends an exclamation with '!' (numbers and places are left alone)."""
     raw = [w['word'].strip() for w in words]; n = len(raw)
