@@ -7,8 +7,8 @@
 
 Positions are fractions of the image (0..1). `phrase` is the spoken words that trigger the item (matched in that scene's
 narration timestamps). `faces` lists the face boxes in the scene: polish may put editorials anywhere in that scene except on them
-(a scene with no faces gets `"faces": []`). A scene holds at most ONE arrow or pop-up. Editorials are NOT written by the review any more:
-polish adds them while it runs (the old `editorial` item type is still accepted).
+(a scene with no faces gets `"faces": []`). A scene holds at most ONE arrow or pop-up. Editorials in the file are only the idea phrases and questions
+(2+ words, e.g. "Why keep a navy?", "No coastline"); polish finds numbers, dates, places, names and list items itself.
 
 CLI:  python annotations.py validate annotations.json --brief brief.txt        (or --storyboard storyboard.json)
 """
@@ -63,7 +63,7 @@ def validate(data, narrations=None):
             if not isinstance(ph, str) or not toks(ph): errs.append(f'{w}: phrase is required (the spoken words that trigger it)')
             elif nar is not None and not _contains(nar, toks(ph)): errs.append(f'{w}: phrase "{ph}" is not in the scene narration')
             if t == 'editorial':
-                warns.append(f'{w}: editorials are added automatically when the video is polished; remove this one unless you really need this exact text')
+                if len(toks(it.get('text') or '')) < 2 or it.get('kind') in ('number', 'place', 'name', 'list'): warns.append(f'{w}: polish finds numbers, dates, places, names and list items itself and ignores one-word editorials; keep only idea phrases and questions here')
                 tx = it.get('text')
                 if not isinstance(tx, str) or not tx.strip(): errs.append(f'{w}: text is required'); continue
                 if len(tx) > 48: errs.append(f'{w}: text is too long (max 48 characters)')

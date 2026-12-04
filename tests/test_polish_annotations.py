@@ -137,7 +137,7 @@ def test_script_fixes_misheard_names_but_keeps_timing():
     assert fixed[3]["start"] == words[3]["start"] and len(fixed) == len(words)
 
 
-def test_default_ignores_editorials_in_the_annotations_file():
+def test_default_uses_only_idea_phrases_from_the_annotations_file():
     import re
     src = (SCRIPTS/"polish.py").read_text(encoding="utf8")
-    assert "emode = a.editorials or 'auto'" in src
+    assert "emode = a.editorials or 'phrases'" in src and "len(AN.toks(it['text'])) < 2" in src

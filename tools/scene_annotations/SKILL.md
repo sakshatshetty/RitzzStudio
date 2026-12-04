@@ -1,6 +1,6 @@
 ---
 name: scene-annotations
-description: "Review the finished scene images of a RITZZ video and write annotations.json (self-drawing arrows, pop-up zooms and face boxes) that the video-polish skill reads. Give it a folder path that holds the scene images (scene_001.png ...) and the FlowReady brief .txt; the annotations.json is written into that same folder. Use when asked to annotate scenes, create the annotations / arrow / pop-up JSON, or prepare input for polish --annotations."
+description: "Review the finished scene images of a RITZZ video and write annotations.json (idea-phrase editorials, self-drawing arrows, pop-up zooms and face boxes) that the video-polish skill reads. Give it a folder path that holds the scene images (scene_001.png ...) and the FlowReady brief .txt; the annotations.json is written into that same folder. Use when asked to annotate scenes, create the annotations / editorial / arrow / pop-up JSON, or prepare input for polish --annotations."
 ---
 
 # scene-annotations
@@ -17,7 +17,10 @@ Input: **one folder path** from the user. Everything is read from, and written t
 ## 2. Review each scene
 View each image (batches of ~6 at a time are fine) next to its narration. Decide, per scene, zero or more items:
 
-**Do not write editorials.** The big callout text (numbers, places, names, every item of an and/or list) is added automatically while the video is polished, timed to the narration. Your job is the arrow, the pop-up and the faces.
+**editorial** (idea phrases and questions only)
+- Write an editorial only for a question the narration asks or a key idea that carries the point ("Why keep a navy?", "No coastline", "Final and without appeal"): 2 to 6 words, never a single word. Numbers, dates, places, names and every item of an and/or list are added automatically while the video is polished: do NOT write those.
+- `text`: real words from that scene's narration (you may add `?` or `!`, and capitalisation). Max 48 characters. `phrase`: the spoken words that trigger it, exactly as in the narration. Optional `zone` to keep it off the subject: `top-left top-center top-right left right center bottom-left bottom-right`.
+- At most one per ~3 scenes, only where it adds meaning; skip scenes whose picture already says it.
 
 **faces** (every scene)
 - `faces` = a list of `[left, top, right, bottom]` boxes (fractions 0-1), one around each face or head that is visible (people, drawn characters, statues, animals with a clear face), a little looser than the face. Polish may put callout text anywhere in the scene except on these boxes. A scene with no faces gets `"faces": []`. Do this for every scene; it is what lets callouts use the whole picture.
@@ -28,12 +31,13 @@ View each image (batches of ~6 at a time are fine) next to its narration. Decide
 **popup** (a framed zoom card of a small region)
 - Only for something small (height 20% of the image or less and width under 30%: polish skips anything taller than 26% or wider than 30% because the card could not enlarge it; the validator warns), so the card enlarges it. Trace the object tightly. `region` = `[left, top, right, bottom]` fractions, a little looser than the object. `note` as above.
 
-Rules: a scene holds at most ONE arrow or pop-up. Roughly one arrow/pop-up every 8-10 seconds of video at most. Never annotate to fill space: an empty scene is fine. If you are not sure where the object is, skip it. Coordinates are fractions of the whole image, measured from the top-left corner.
+Rules: a scene may hold an idea-phrase editorial plus ONE arrow or pop-up, never two of the latter. Roughly one arrow/pop-up every 8-10 seconds of video at most. Never annotate to fill space: an empty scene is fine. If you are not sure where the object is, skip it. Coordinates are fractions of the whole image, measured from the top-left corner.
 
 ## 3. Write `annotations.json` into the folder
 ```json
 {"version": 1, "scene_count": <number of storyboard scenes>,
  "scenes": {"scene_012": {"faces": [[0.10, 0.08, 0.24, 0.30]], "items": [
+   {"type": "editorial", "text": "Why keep a navy?", "phrase": "keep a navy", "zone": "top-right"},
    {"type": "arrow", "phrase": "the harbour", "target": [0.62, 0.48], "from": "left", "note": "lighthouse on the cliff"}]},
   "scene_013": {"faces": []}}}
 ```
@@ -44,7 +48,7 @@ Every scene gets an entry (at least `faces`).
 python ~/.claude/skills/video-polish/scripts/annotations.py validate "<folder>/annotations.json" --brief "<folder>/<brief>.txt" [--plan "<path>/synced_video_plan.json"]
 python ~/.claude/skills/video-polish/scripts/annotations_preview.py "<folder>/annotations.json" "<folder>" "<folder>/annotations_preview.png"
 ```
-Fix every error the validator prints (unknown scene, phrase not in the narration, bad coordinates or face boxes, arrow + pop-up in one scene) and re-run until it says OK. Then open `annotations_preview.png` and check each arrow tip and pop-up box sits on what its `note` says and each green box sits on a face; correct any that are off by moving the point/box, or delete the item.
+Fix every error the validator prints (unknown scene, phrase not in the narration, text words not in the narration, bad coordinates or face boxes, arrow + pop-up in one scene) and re-run until it says OK. Then open `annotations_preview.png` and check each arrow tip and pop-up box sits on what its `note` says and each green box sits on a face; correct any that are off by moving the point/box, or delete the item.
 
 ## 5. Report
-Tell the user: the folder, the brief used, scenes reviewed, counts of arrows / pop-ups / face boxes, scenes skipped, the validator result, and the path of `annotations.json` and the preview image. Remind them it is used with `polish.py ... --annotations annotations.json` and that editorials come from polish itself. Scene numbers are the storyboard scene ids. Polish reads `synced_video_plan.json` for their exact times (the GitHub polish workflow passes it automatically, and also uses `annotations.json` when it sits in the project folder); without the plan it falls back to detected image changes and stops if `scene_count` differs.
+Tell the user: the folder, the brief used, scenes reviewed, counts of editorial phrases / arrows / pop-ups / face boxes, scenes skipped, the validator result, and the path of `annotations.json` and the preview image. Remind them it is used with `polish.py ... --annotations annotations.json` and that numbers, dates, places, names and lists are added by polish itself. Scene numbers are the storyboard scene ids. Polish reads `synced_video_plan.json` for their exact times (the GitHub polish workflow passes it automatically, and also uses `annotations.json` when it sits in the project folder); without the plan it falls back to detected image changes and stops if `scene_count` differs.

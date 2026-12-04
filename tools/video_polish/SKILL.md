@@ -49,7 +49,7 @@ python scripts/polish.py in.mp4 out.mp4 [options]
 --grain 0.5 --crf 20 --max-mbps 8   grain amount, quality, bitrate ceiling
 --target-mbps 10              encode at ~10 Mbps average (1080p) instead of CRF; required for files that go to the private upload workflow (it only accepts 8-12 Mbps)
 --annotations FILE            annotations.json from the image review (see tools/scene_annotations): per-scene editorials, self-drawing arrows and pop-up zoom cards. Scene numbers map to the video's image changes in order; the run stops if scene_count differs
---editorials MODE             with --annotations: auto (default: editorials written in the file are ignored; polish adds them all itself), from-file, merge
+--editorials MODE             with --annotations: phrases (default: only the file's idea phrases and questions of 2+ words; numbers, dates, places, names and lists come from the narration), auto (ignore the file's editorials), from-file, merge
 --plan FILE                   synced_video_plan.json from the V2 project: exact scene start/duration. Used for the image changes and to map annotations scene ids, so fades and look-alike images cannot shift the numbering. Without it, image changes are detected from the video
 --scene-offset N              scenes before the processed range (when testing a slice with --start)
 --overlay-secs 2.4            how long an arrow / pop-up stays
