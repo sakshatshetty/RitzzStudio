@@ -13,7 +13,7 @@ ap.add_argument('--places'); ap.add_argument('--exclude', default=''); ap.add_ar
 ap.add_argument('--no-grade', action='store_true'); ap.add_argument('--analyze-only', action='store_true'); ap.add_argument('--start', type=float, default=0); ap.add_argument('--duration', type=float)
 ap.add_argument('--words'); ap.add_argument('--strength', type=float, default=1.0); ap.add_argument('--font'); ap.add_argument('--workdir'); ap.add_argument('--min-gap', type=float, default=1.2)
 ap.add_argument('--font-frac', type=float, default=0.16, help='editorial font height as a fraction of video height'); ap.add_argument('--key-gap', type=float, default=8.0, help='min seconds between an other-information editorial and any other editorial'); ap.add_argument('--no-key', action='store_true', help='numbers and places only'); ap.add_argument('--keywords', help='file with extra key phrases (one per line) that deserve a callout'); ap.add_argument('--no-clicks', action='store_true', help='no click sound on image changes'); ap.add_argument('--click-prob', type=float, default=0.3, help='chance that an image change gets a click (random subset)'); ap.add_argument('--grain', type=float, default=0.5, help='film grain amount 0..1 (0 = off)'); ap.add_argument('--crf', type=int, default=20); ap.add_argument('--max-mbps', type=float, help='video bitrate ceiling (default scales with resolution: 8 Mbps at 1080p)'); ap.add_argument('--subtitles', default='off', choices=['off', 'auto', 'on'], help='burn in English subtitles (auto = skip if captions are already burned in)'); ap.add_argument('--sub-font'); ap.add_argument('--srt-only', action='store_true', help='write the .srt but do not burn subtitles'); ap.add_argument('--fix', default='', help='misheard words: "Humpy=Hampi,Talikot=Talikota"'); ap.add_argument('--events', help='use/edit an existing events.json (skip detection and placement)')
-ap.add_argument('--click-every', default='3,4', help='mouse click on every Nth image change, N random in this range'); ap.add_argument('--scene-every', default='3', help='no run of this many consecutive scenes may be without an editorial'); ap.add_argument('--editorial-style', default='v1', choices=['v1', 'v2', 'v3', 'v4'], help='v1 handwritten+underline, v2 highlighter marker, v3 sticker pop, v4 label tape'); ap.add_argument('--subtitle-style', default='v1', choices=['v1', 'v2', 'v3', 'v4'], help='v1 classic, v2 karaoke (spoken word in yellow), v3 pop (3 words, caps), v4 cinematic (gold serif, words fade in)'); ap.add_argument('--target-mbps', type=float, default=0.0, help='encode at this average video bitrate (Mbps at 1080p, scaled by resolution) instead of CRF; use 10 when the file goes to the upload workflow (needs 8-12 Mbps)'); ap.add_argument('--no-lists', action='store_true', help='do not add one editorial per list item'); ap.add_argument('--annotations', help='annotations.json from the image review: per-scene editorials, arrows and pop-up zooms (see ANNOTATION_GUIDE.md)'); ap.add_argument('--editorials', choices=['auto', 'from-file', 'merge'], help='with --annotations: from-file = only the editorials in the file; merge (default) = those in the file first, then automatic ones for numbers/places it missed; auto = ignore the editorials in the file'); ap.add_argument('--scene-offset', type=int, default=0, help='number of scenes before the processed range (use with --start when testing a slice)'); ap.add_argument('--overlay-secs', type=float, default=2.4, help='how long an arrow / pop-up zoom stays')
+ap.add_argument('--click-every', default='3,4', help='mouse click on every Nth image change, N random in this range'); ap.add_argument('--scene-every', default='3', help='no run of this many consecutive scenes may be without an editorial'); ap.add_argument('--editorial-style', default='v1', choices=['v1', 'v2', 'v3', 'v4'], help='v1 handwritten+underline, v2 highlighter marker, v3 sticker pop, v4 label tape'); ap.add_argument('--subtitle-style', default='v1', choices=['v1', 'v2', 'v3', 'v4'], help='v1 classic, v2 karaoke (spoken word in yellow), v3 pop (3 words, caps), v4 cinematic (gold serif, words fade in)'); ap.add_argument('--target-mbps', type=float, default=0.0, help='encode at this average video bitrate (Mbps at 1080p, scaled by resolution) instead of CRF; use 10 when the file goes to the upload workflow (needs 8-12 Mbps)'); ap.add_argument('--no-lists', action='store_true', help='do not add one editorial per list item'); ap.add_argument('--annotations', help='annotations.json from the image review: per-scene editorials, arrows and pop-up zooms (see ANNOTATION_GUIDE.md)'); ap.add_argument('--editorials', choices=['auto', 'from-file', 'merge'], help='with --annotations: from-file = only the editorials in the file; merge (default) = those in the file first, then automatic ones for numbers/places it missed; auto = ignore the editorials in the file'); ap.add_argument('--scene-offset', type=int, default=0, help='number of scenes before the processed range (use with --start when testing a slice)'); ap.add_argument('--plan', help='synced_video_plan.json from the V2 project: exact scene start/duration, used for the image changes and for mapping annotations scene ids (no cut detection)'); ap.add_argument('--overlay-secs', type=float, default=2.4, help='how long an arrow / pop-up zoom stays')
 a = ap.parse_args()
 work = a.workdir or os.path.splitext(a.out)[0]+'_work'; os.makedirs(work, exist_ok=True)
 def sh(cmd): return subprocess.run(cmd, check=True, capture_output=True, text=True)
@@ -53,22 +53,35 @@ if a.subtitles != 'off' or a.srt_only:
         print('  burned-in captions already present: skipping burn-in' if already else '  no burned-in captions detected: burning in')
     if not a.srt_only and not already: subs = SB.make_subs(a.subtitle_style, chunks, [w for w in words if start <= w['start'] <= start+dur], W, H, a.sub_font)
 # ---------- 1c. scene cuts (image changes) ----------
-cf = os.path.join(work, 'cuts.json')
-if os.path.exists(cf) and not a.start and not a.duration: cuts = json.load(open(cf))
+cf = os.path.join(work, 'cuts.json'); plan_scenes = None
+if a.plan:
+    plan = json.load(open(a.plan)); pclips = plan['clips']; plan_scenes = {c_['scene_id']: (c_['start_seconds'], c_['start_seconds']+c_['duration_seconds']) for c_ in pclips}
+    if abs(plan['total_duration_seconds']-full) > 3.0: sys.exit(f"plan length {plan['total_duration_seconds']:.1f}s does not match the video ({full:.1f}s); this is not the plan of this video.")
+    if abs(plan['total_duration_seconds']-full) > 1.0: print(f"warning: plan length {plan['total_duration_seconds']:.1f}s vs video {full:.1f}s")
+    cuts = sorted(c_['start_seconds'] for c_ in pclips[1:]); print(f'using the V2 plan: {len(pclips)} scenes')
+elif os.path.exists(cf) and not a.start and not a.duration: cuts = json.load(open(cf))
 else:
     r = subprocess.run(['ffmpeg', '-v', 'info', '-ss', str(start), '-t', str(dur), '-i', a.inp, '-vf', "scale=320:-2,select='gt(scene,0.30)',metadata=print:file=-", '-an', '-f', 'null', '-'], capture_output=True, text=True)
     cuts = [float(m)+start for m in re.findall(r'pts_time:([\d.]+)', r.stdout+r.stderr)]; (json.dump(cuts, open(cf, 'w')) if not a.start and not a.duration else None)   # only cache cuts from a full-video run
-print(f'scenes: {len(cuts)+1} (image changes: {len(cuts)})')
+print(f'scenes: {len(cuts)+1} (image changes: {len(cuts)})' + (' [from the plan]' if plan_scenes else ' [detected]'))
 # ---------- 1d. annotations (editorials / arrows / pop-ups decided by the image review) ----------
 file_ev = []; ann_over = []; ann_skipped = []; emode = 'auto'
 if a.annotations:
     ann = AN.load(a.annotations); emode = a.editorials or 'merge'; scn_all = EV.scene_bounds(cuts, start, start+dur)
-    if ann.get('scene_count') is not None and not a.start and not a.scene_offset and ann['scene_count'] != len(scn_all):
+    if plan_scenes and ann.get('scene_count') not in (None, len(plan_scenes)):
+        sys.exit(f"annotations expect {ann['scene_count']} scenes but the plan has {len(plan_scenes)}.")
+    if not plan_scenes and ann.get('scene_count') is not None and not a.start and not a.scene_offset and ann['scene_count'] != len(scn_all):
         sys.exit(f"annotations expect {ann['scene_count']} scenes but the video has {len(scn_all)} (image changes detected: {len(cuts)}). Fix scene_count or the cuts before polishing.")
     for sid, ent in sorted(ann['scenes'].items()):
-        k = int(sid.split('_')[1])-1-a.scene_offset
-        if not 0 <= k < len(scn_all): continue
-        q0, q1 = scn_all[k]
+        if plan_scenes:
+            if sid not in plan_scenes: ann_skipped.append((sid, 'scene', '', 'scene id is not in the plan')); continue
+            q0, q1 = plan_scenes[sid]
+            if q1 <= start or q0 >= start+dur: continue
+            q0 = max(q0, start); q1 = min(q1, start+dur)
+        else:
+            k = int(sid.split('_')[1])-1-a.scene_offset
+            if not 0 <= k < len(scn_all): continue
+            q0, q1 = scn_all[k]
         for it in ent.get('items', []):
             m_ = AN.find_phrase(words, it['phrase'], q0, q1)
             if not m_: ann_skipped.append((sid, it['type'], it['phrase'], 'phrase not heard in this scene')); continue

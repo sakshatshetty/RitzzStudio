@@ -99,7 +99,7 @@ def find_phrase(words, phrase, t0, t1):
 
 
 if __name__ == '__main__':
-    ap = argparse.ArgumentParser(); ap.add_argument('cmd', choices=['validate']); ap.add_argument('file'); ap.add_argument('--brief'); ap.add_argument('--storyboard')
+    ap = argparse.ArgumentParser(); ap.add_argument('cmd', choices=['validate']); ap.add_argument('file'); ap.add_argument('--brief'); ap.add_argument('--storyboard'); ap.add_argument('--plan', help='synced_video_plan.json: every scene id must be a clip in it')
     a = ap.parse_args(); data = load(a.file); nm = None; sb = None
     if a.brief: sb = storyboard_from_brief(a.brief)
     elif a.storyboard: sb = load(a.storyboard)
@@ -107,6 +107,9 @@ if __name__ == '__main__':
         nm = narration_map(sb)
         if data.get('scene_count') not in (None, len(sb['scenes'])): print(f"error: scene_count {data.get('scene_count')} != storyboard scenes {len(sb['scenes'])}")
     e, w = validate(data, nm)
+    if a.plan:
+        ids = {c['scene_id'] for c in load(a.plan)['clips']}; e += [f'{k}: not a scene in the plan' for k in data.get('scenes', {}) if k not in ids]
+        if data.get('scene_count') not in (None, len(ids)): e.append(f"scene_count {data.get('scene_count')} != plan scenes {len(ids)}")
     for x in w: print('warning:', x)
     for x in e: print('error:', x)
     n = sum(len(v.get('items', [])) for v in data.get('scenes', {}).values() if isinstance(v, dict))

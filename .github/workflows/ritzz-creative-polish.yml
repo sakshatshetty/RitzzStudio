@@ -185,6 +185,7 @@ jobs:
       - name: Polish the video
         env:
           INPUT_VIDEO: ${{ steps.source.outputs.video }}
+          PROJECT_DIR: ${{ steps.source.outputs.project_dir }}
           PROJECT_ID: ${{ steps.source.outputs.project_id }}
           SUBTITLES: ${{ inputs.subtitles }}
           GRADE_PRESET: ${{ inputs.grade_preset }}
@@ -203,6 +204,9 @@ jobs:
             --editorial-style "$editorial_style" --subtitle-style "$subtitle_style" --target-mbps 10
             --sfx-dir .pipeline-artifacts/polish-sound-effects
             --workdir .pipeline-artifacts/polish-work)
+          # exact scene timing from the V2 project (no cut detection) and, when present, the image review annotations
+          if [[ -s "$PROJECT_DIR/video/synced_video_plan.json" ]]; then args+=(--plan "$PROJECT_DIR/video/synced_video_plan.json"); fi
+          if [[ -s "$PROJECT_DIR/annotations.json" ]]; then args+=(--annotations "$PROJECT_DIR/annotations.json"); fi
           if [[ -n "$NAME_FIXES" ]]; then args+=(--fix "$NAME_FIXES"); fi
           if [[ -n "$EXCLUDE_NAMES" ]]; then args+=(--exclude "$EXCLUDE_NAMES"); fi
           python tools/video_polish/scripts/polish.py "$INPUT_VIDEO" "$output" "${args[@]}"

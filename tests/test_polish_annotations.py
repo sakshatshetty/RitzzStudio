@@ -72,3 +72,12 @@ def test_zoom_card_pops_in_and_out():
     card = OV.ZoomCard(fr, (400, 200, 80, 60))
     _, a0 = card.render(0.02, 2.4); _, a1 = card.render(1.0, 2.4); _, a2 = card.render(2.39, 2.4)
     assert a1.max() > 0.9 and a0.sum() < a1.sum() and a2.sum() < a1.sum()
+
+
+def test_validator_checks_scene_ids_against_the_plan(tmp_path):
+    import json, subprocess
+    plan = {"clips": [{"scene_id": "scene_001"}, {"scene_id": "scene_002"}]}
+    ann = {"version": 1, "scene_count": 2, "scenes": {"scene_003": {"items": []}}}
+    (tmp_path / "plan.json").write_text(json.dumps(plan)); (tmp_path / "ann.json").write_text(json.dumps(ann))
+    r = subprocess.run([sys.executable, str(SCRIPTS / "annotations.py"), "validate", str(tmp_path / "ann.json"), "--plan", str(tmp_path / "plan.json")], capture_output=True, text=True)
+    assert r.returncode == 1 and "scene_003: not a scene in the plan" in r.stdout

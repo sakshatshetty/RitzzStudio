@@ -11,6 +11,7 @@ Input: **one folder path** from the user. Everything is read from, and written t
 - The brief: the single non-empty `*_FlowReady.txt` (or the only `.txt`) in the folder. If there are zero or several, stop and list them.
 - Scene images: `scene_NNN.png|jpg|jpeg` (ignore `thumbnail.*`, `999_*`, `901`-`904` references).
 - Read the brief's `#Storyboard` JSON: `scenes[].scene_id` and `scenes[].narration` are the only text you may quote. Keep `#Project ID` for the report.
+- If the project's `synced_video_plan.json` is available (it is in the V2 project's `video` folder; ask the user for its path if it is not in the given folder), also pass it as `--plan` when validating: every scene id must be a clip in it, and `scene_count` must equal its clip count. This is what polish uses to turn a scene id into an exact time.
 - Every image must have a matching scene id and vice versa; report any gap and continue with the scenes that have both.
 
 ## 2. Review each scene
@@ -41,10 +42,10 @@ Only scenes that have items need an entry.
 
 ## 4. Validate and preview (always)
 ```
-python ~/.claude/skills/video-polish/scripts/annotations.py validate "<folder>/annotations.json" --brief "<folder>/<brief>.txt"
+python ~/.claude/skills/video-polish/scripts/annotations.py validate "<folder>/annotations.json" --brief "<folder>/<brief>.txt" [--plan "<path>/synced_video_plan.json"]
 python ~/.claude/skills/video-polish/scripts/annotations_preview.py "<folder>/annotations.json" "<folder>" "<folder>/annotations_preview.png"
 ```
 Fix every error the validator prints (unknown scene, phrase not in the narration, text words not in the narration, bad coordinates, arrow + pop-up in one scene) and re-run until it says OK. Then open `annotations_preview.png` and check each arrow tip and pop-up box sits on what its `note` says; correct any that are off by moving the point/box, or delete the item.
 
 ## 5. Report
-Tell the user: the folder, the brief used, scenes reviewed, counts of editorials / arrows / pop-ups, scenes skipped, the validator result, and the path of `annotations.json` and the preview image. Remind them it is used with `polish.py ... --annotations annotations.json` (`--editorials from-file` or `merge`) and that scene numbers must match the video's image changes (the polish step stops if `scene_count` differs).
+Tell the user: the folder, the brief used, scenes reviewed, counts of editorials / arrows / pop-ups, scenes skipped, the validator result, and the path of `annotations.json` and the preview image. Remind them it is used with `polish.py ... --annotations annotations.json` (`--editorials from-file` or `merge`) and that scene numbers are the storyboard scene ids. Polish reads `synced_video_plan.json` for their exact times (the GitHub polish workflow passes it automatically, and also uses `annotations.json` when it sits in the project folder); without the plan it falls back to detected image changes and stops if `scene_count` differs.
