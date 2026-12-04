@@ -141,3 +141,10 @@ def test_default_uses_only_idea_phrases_from_the_annotations_file():
     import re
     src = (SCRIPTS/"polish.py").read_text(encoding="utf8")
     assert "emode = a.editorials or 'phrases'" in src and "len(AN.toks(it['text'])) < 2" in src
+
+
+def test_questions_become_editorials_without_filler_lead():
+    import events as EV
+    words = _w("Some are treaties. So what does a navy actually do without an ocean? Quite a lot. Why? Then it ended.")
+    qs = EV.extract_questions(words)
+    assert [q["text"] for q in qs] == ["What does a navy actually do without an ocean?"]
