@@ -77,7 +77,7 @@ def validate(data, narrations=None):
                 rg = it.get('region')
                 if not (isinstance(rg, list) and len(rg) == 4 and all(isinstance(v, (int, float)) and 0 <= v <= 1 for v in rg) and rg[0] < rg[2] and rg[1] < rg[3]):
                     errs.append(f'{w}: region must be [left, top, right, bottom] between 0 and 1')
-                elif (rg[2]-rg[0]) > 0.5 or (rg[3]-rg[1]) > 0.5: warns.append(f'{w}: region is large; a pop-up works best on something small')
+                elif (rg[3]-rg[1]) > 0.26 or (rg[2]-rg[0]) > 0.30: warns.append(f'{w}: region is too big to zoom (height {rg[3]-rg[1]:.2f}, width {rg[2]-rg[0]:.2f}); polish skips pop-ups taller than 0.26 or wider than 0.30 of the image, aim for height 0.20 or less')
             if t in ('arrow', 'popup') and not it.get('note'): warns.append(f'{w}: add a note describing what is being pointed at')
     return errs, warns
 

@@ -27,7 +27,7 @@ View each image (batches of ~6 at a time are fine) next to its narration. Decide
 - Only when the spoken thing is clearly visible and fairly small. `target` = `[x, y]` as fractions (0-1) of the image, on the thing itself (its centre or the most identifiable part). `from` = the side the arrow comes in from (`left right top bottom top-left top-right bottom-left bottom-right`), chosen so the tail lands on calm background, not on a face or text. `note` = one plain sentence saying what is pointed at.
 
 **popup** (a framed zoom card of a small region)
-- Only for something small (the region should be at most about 25% of the image height), so the card enlarges it. `region` = `[left, top, right, bottom]` fractions, a little looser than the object. `note` as above.
+- Only for something small (height 20% of the image or less and width under 30%: polish skips anything taller than 26% or wider than 30% because the card could not enlarge it; the validator warns), so the card enlarges it. Trace the object tightly. `region` = `[left, top, right, bottom]` fractions, a little looser than the object. `note` as above.
 
 Rules: a scene may hold an editorial plus ONE arrow or pop-up, never both. Roughly one arrow/pop-up every 8-10 seconds of video at most. Never annotate to fill space: an empty scene is fine. If you are not sure where the object is, skip it. Coordinates are fractions of the whole image, measured from the top-left corner.
 
