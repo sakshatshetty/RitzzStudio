@@ -4,7 +4,7 @@ ONES = {w: i for i, w in enumerate('zero one two three four five six seven eight
 TENS = {w: 10*i for i, w in enumerate('zero ten twenty thirty forty fifty sixty seventy eighty ninety'.split()) if i >= 2}
 ORD = {'first': 1, 'second': 2, 'third': 3, 'fourth': 4, 'fifth': 5, 'sixth': 6, 'seventh': 7, 'eighth': 8, 'ninth': 9, 'tenth': 10, 'eleventh': 11, 'twelfth': 12, 'thirteenth': 13, 'fourteenth': 14, 'fifteenth': 15, 'sixteenth': 16, 'seventeenth': 17, 'eighteenth': 18, 'nineteenth': 19, 'twentieth': 20, 'twenty-first': 21}
 MULT = {'hundred': 100, 'thousand': 1000, 'million': 1000000, 'billion': 1000000000}
-UNITS = {'months', 'month', 'years', 'year', 'days', 'day', 'weeks', 'percent', 'miles', 'kilometres', 'kilometers', 'km', 'soldiers', 'elephants', 'ships', 'cities', 'kingdoms', 'structures', 'centuries', 'century', 'decades'}
+UNITS = {'months', 'month', 'years', 'year', 'days', 'day', 'weeks', 'percent', 'miles', 'kilometres', 'kilometers', 'km', 'soldiers', 'elephants', 'ships', 'cities', 'kingdoms', 'structures', 'centuries', 'century', 'decades', 'dollars', 'rupees', 'euros', 'pounds', 'cents', 'hours', 'minutes', 'seconds', 'times', 'degrees', 'people', 'percent'}
 FEATURE = {'river', 'hills', 'hill', 'valley', 'sea', 'coast', 'fort', 'island', 'islands', 'mountains', 'plateau', 'doab', 'ocean', 'gulf', 'bay', 'desert', 'basin', 'ghats', 'strait'}
 AFTER = {'region', 'city', 'capital', 'kingdom', 'empire', 'coast', 'valley', 'district', 'territory', 'province', 'port'}
 CUE = {'in', 'near', 'at', 'from', 'to', 'across', 'around', 'into', 'through', 'toward', 'towards', 'of', 'between', 'beyond', 'outside', 'inside', 'within'}
@@ -60,15 +60,16 @@ def extract(words, places_extra=(), exclude=(), min_gap=3.5, seed_file=None):
             txt = w if m else lw; j = i+1; kind = 'year' if re.fullmatch(r'1[0-9]{3}|20[0-2][0-9]', txt) else 'num'
             nxt = low[j] if j < len(toks) else ''
             if nxt in ('hundred', 'thousand', 'million') : txt += ' ' + nxt; j += 1
-            if nxt in UNITS or (j < len(toks) and low[j] in UNITS): 
+            if nxt == 'percent': txt = txt.rstrip('%')+'%'; j += 1
+            elif nxt in UNITS or (j < len(toks) and low[j] in UNITS): 
                 if low[j] if j < len(toks) else False: txt += ' ' + low[j]; j += 1
-            elif w.endswith('%') or nxt == 'percent': txt = txt.rstrip('%')+'%'; 
+            elif raw[i].rstrip('.,!?;:').endswith('%'): txt = txt.rstrip('%')+'%'
+            if re.match(r'^[\W]*[$₹€£]', raw[i]): txt = re.match(r'^[\W]*([$₹€£])', raw[i]).group(1) + txt
             val = None
             try: val = float(txt.split()[0].replace(',', '').rstrip('%').rstrip('stndrh'))
             except Exception: pass
             if om and nxt not in ('century', 'centuries'): i = j; continue
             if om: txt = lw+' century'; j = i+2
-            elif (val is not None and val < 100 and kind == 'num' and ' ' not in txt and '%' not in txt): i = j; continue
             ev.append(dict(kind='number', text=txt, t0=toks[i][1], t1=toks[min(j, len(toks))-1][2])); i = j; continue
         if lw in ORD and lw not in ('first', 'second', 'third') and i+1 < len(toks) and low[i+1] in ('century', 'centuries'):
             ev.append(dict(kind='number', text=f'{ORD[lw]}{"th" if ORD[lw] not in (1,2,3) else ""} century', t0=toks[i][1], t1=toks[i+1][2])); i += 2; continue
@@ -78,9 +79,14 @@ def extract(words, places_extra=(), exclude=(), min_gap=3.5, seed_file=None):
             if kind == 'year' and low[i+1] == 'hundred' and (low[i-1] if i else '') not in ('in', 'by', 'around', 'from', 'to', 'until', 'since', 'of', 'till', 'circa'): kind = 'num'
             nxt = low[j] if j < len(toks) else ''
             txt = fmt(v, kind)
-            if nxt in UNITS and kind == 'num': txt += ' '+nxt; j += 1
-            if (v >= 10 or kind == 'year' or ' ' in txt) and not (v < 10 and ' ' not in txt):
-                if kind == 'num' and v < 100 and ' ' not in txt: i = j; continue
+            if nxt == 'percent' and kind == 'num': txt += '%'; j += 1
+            elif nxt in UNITS and kind == 'num': txt += ' '+nxt; j += 1
+            # decimals: 'three point five'
+            if kind == 'num' and j+1 < len(toks) and low[j] == 'point' and low[j+1] in ONES and ONES[low[j+1]] <= 9:
+                txt = f'{v}.{ONES[low[j+1]]}'; j += 2
+                while j < len(toks) and low[j] in ONES and ONES[low[j]] <= 9 and not endp(j-1): txt += str(ONES[low[j]]); j += 1
+            if j < len(toks) and low[j] == 'percent' and kind == 'num': txt += '%'; j += 1
+            if not (v == 1 and ' ' not in txt and kind == 'num'):
                 ev.append(dict(kind='number', text=txt, t0=toks[i][1], t1=toks[j-1][2])); i = j; continue
             i = max(j, i+1); continue
         i += 1
@@ -118,7 +124,10 @@ def extract(words, places_extra=(), exclude=(), min_gap=3.5, seed_file=None):
             k = e['text'].lower()
             if k in lastp and e['t0']-lastp[k] < 40: continue
             lastp[k] = e['t0']
-        if out and e['t0']-out[-1]['t0'] < min_gap: continue
+        if out:
+            gap = e['t0']-out[-1]['t0']
+            if e['kind'] == 'number' and out[-1]['kind'] != 'number' and gap < min_gap: out.pop()  # numbers win over places
+            elif gap < (min(2.0, min_gap) if e['kind'] == 'number' and out[-1]['kind'] == 'number' else min_gap): continue
         out.append(e)
     return out
 
