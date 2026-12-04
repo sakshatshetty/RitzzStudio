@@ -120,3 +120,24 @@ def test_validator_accepts_faces_and_rejects_bad_boxes():
     assert AN.validate(d)[0] == []
     d["scenes"]["scene_002"]["faces"] = [[0.5, 0.1, 0.3, 0.4]]
     assert any("faces" in e for e in AN.validate(d)[0])
+
+
+def test_dates_become_one_editorial():
+    import events as EV
+    words = _w("On March 23, 1879 Chile landed. In February 1878 Bolivia taxed. It happened in 1904.")
+    evs = EV.merge_dates(words, EV.extract(words, [], [], 0.0))
+    assert [e["text"] for e in evs] == ["March 23, 1879", "February 1878", "1904"]
+
+
+def test_script_fixes_misheard_names_but_keeps_timing():
+    import scriptfix as SX
+    words = _w("They were Antofagasta, Mejiones, Govija and Dogobija. Then peace.")
+    fixed, n = SX.correct(words, "They were Antofagasta, Mejillones, Gaviota and Dogobija. Then peace.".split())
+    assert [w["word"] for w in fixed][3:6] == ["Mejillones,", "Gaviota", "and"] and n >= 1
+    assert fixed[3]["start"] == words[3]["start"] and len(fixed) == len(words)
+
+
+def test_default_ignores_editorials_in_the_annotations_file():
+    import re
+    src = (SCRIPTS/"polish.py").read_text(encoding="utf8")
+    assert "emode = a.editorials or 'auto'" in src
