@@ -1,4 +1,5 @@
 import { copyFile, mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -9,6 +10,8 @@ const INPUT_ROOT = process.env.RITZZ_CREATIVE_INPUT ?? join(REPOSITORY_ROOT, "pr
 const FLOW_HOME = process.env.FLOW_MCP_HOME ?? join(homedir(), ".flow-mcp");
 const FLOW_URL = `http://127.0.0.1:${process.env.FLOW_MCP_PORT ?? "8787"}`;
 const MAX_AGENT_SCENES = 24;
+const DEFAULT_RETRIES = 3;
+const RATE_LIMIT_PATTERN = /too fast|slow down|asking too|rate.?limit|too many requests|quota|try again later/i;
 const MAX_WAIT_SECONDS = 30;
 const PROJECT_READY_TIMEOUT_MS = 120_000;
 const PROJECT_READY_POLL_MS = 2_000;
@@ -234,6 +237,86 @@ async function runBatch({ runProject, prompts, label }) {
   });
 }
 
+// One prompt per execution: submit, wait, save under its scene name, then move on. A failed prompt is retried
+// (with a pause) before the run gives up; a rate-limit message stops everything at once, because retrying
+// while Flow is throttling can extend the lock-out.
+async function generateOne({ runProject, prompt, label, retries }) {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      const files = await runBatch({ runProject, prompts: [prompt], label });
+      return files[0];
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      if (RATE_LIMIT_PATTERN.test(message)) {
+        fail(`${label}: Flow reported a rate limit (${message}). Stopped without retrying. Do not use Flow for about 24 hours, then continue with --sequential --resume.`);
+      }
+      if (attempt > retries) {
+        fail(`${label} failed after ${attempt} attempts: ${message} Fix it, then continue with --sequential --resume.`);
+      }
+      const pause = Number(process.env.RITZZ_FLOW_RETRY_PAUSE_MS) || 30_000 + Math.random() * 30_000;
+      console.log(`${label} failed (attempt ${attempt} of ${retries + 1}): ${message} Retrying in ${Math.round(pause / 1000)}s.`);
+      await delay(pause);
+    }
+  }
+}
+
+function findSavedImage(directory, stem) {
+  for (const extension of [".png", ".jpg", ".jpeg"]) {
+    const path = join(directory, `${stem}${extension}`);
+    if (existsSync(path)) return path;
+  }
+  return null;
+}
+
+async function latestStaging(projectId) {
+  const entries = await readdir(INPUT_ROOT, { withFileTypes: true });
+  const matches = entries
+    .filter((entry) => entry.isDirectory() && entry.name.startsWith(`${projectId}_flow_`))
+    .map((entry) => entry.name)
+    .sort();
+  return matches.length ? join(INPUT_ROOT, matches.at(-1)) : null;
+}
+
+async function runSequential({ parsed, brief, retries, resume }) {
+  const timestamp = new Date().toISOString().replace(/[-:]/g, "").replace(/\.\d{3}Z$/, "Z");
+  let staging = resume ? await latestStaging(parsed.projectId) : null;
+  if (resume && !staging) fail(`--resume found no earlier ${parsed.projectId}_flow_* folder in ${INPUT_ROOT}.`);
+  if (!staging) {
+    staging = join(INPUT_ROOT, `${parsed.projectId}_flow_${timestamp}`);
+    await mkdir(staging, { recursive: false });
+  }
+  const runProject = basename(staging);
+  console.log(`Brief: ${brief.name}`);
+  console.log(`Project: ${parsed.projectId}`);
+  console.log(`${resume ? "Resuming in" : "Staging"}: ${staging}`);
+  console.log(`Generating ${parsed.scenes.length} scenes one at a time (up to ${retries} retries each), then the thumbnail.`);
+
+  const jobs = [
+    ...parsed.scenes.map((scene) => ({ stem: scene.id, prompt: scene.prompt, label: scene.id })),
+    { stem: "thumbnail", prompt: parsed.storyboard.thumbnail_prompt.trim(), label: "Thumbnail", project: `${runProject}_thumbnail` },
+  ];
+  let done = 0;
+  for (const [index, job] of jobs.entries()) {
+    if (findSavedImage(staging, job.stem)) {
+      done += 1;
+      continue;
+    }
+    console.log(`[${index + 1}/${jobs.length}] ${job.label}`);
+    const source = await generateOne({ runProject: job.project ?? runProject, prompt: job.prompt, label: job.label, retries });
+    await copyImages([source], (_i, extension) => join(staging, `${job.stem}${extension}`), job.label);
+    done += 1;
+    console.log(`${job.label} saved. ${done} of ${jobs.length} done.`);
+  }
+
+  const stagedBrief = makeStagedBrief(brief.text, parsed.storyboard);
+  await writeFile(join(staging, basename(brief.path)), stagedBrief.text, "utf8");
+  console.log("");
+  console.log(`READY FOR REVIEW: ${staging}`);
+  console.log(`Generated ${parsed.scenes.length} scene images and one thumbnail, one prompt at a time.`);
+  console.log("Review the staged images. To create the GitHub release, run creative_work.bat with:");
+  console.log(`  -InputDirectory "${staging}"`);
+}
+
 async function copyImages(files, destinationFor, description) {
   for (const [index, source] of files.entries()) {
     const sourceExtension = extname(source).toLowerCase();
@@ -250,11 +333,21 @@ async function copyImages(files, destinationFor, description) {
 async function main() {
   const args = process.argv.slice(2);
   if (args.includes("--help") || args.includes("-h")) {
-    console.log("Usage: node scripts/ritzz-generate-flow-images.mjs [--dry-run]");
+    console.log("Usage: node scripts/ritzz-generate-flow-images.mjs [--dry-run] [--sequential] [--resume] [--retries N]");
     console.log("--dry-run validates the brief and batching without generating images.");
+    console.log("--sequential submits one prompt at a time, saves it under its scene name, retries a failed prompt, then moves on.");
+    console.log("--resume (with --sequential) continues the latest staging folder and skips scenes already saved.");
+    console.log("--retries N sets the retries per prompt in sequential mode (default 3).");
     return;
   }
-  const unknownArgs = args.filter((arg) => arg !== "--dry-run");
+  const retriesIndex = args.indexOf("--retries");
+  const retries = retriesIndex >= 0 ? Number(args[retriesIndex + 1]) : DEFAULT_RETRIES;
+  if (!Number.isInteger(retries) || retries < 0 || retries > 10) fail("--retries needs a whole number from 0 to 10.");
+  const sequential = args.includes("--sequential");
+  const resume = args.includes("--resume");
+  if (resume && !sequential) fail("--resume only works together with --sequential.");
+  const unknownArgs = args.filter((arg, index) => !["--dry-run", "--sequential", "--resume", "--retries"].includes(arg)
+    && !(retriesIndex >= 0 && index === retriesIndex + 1));
   if (unknownArgs.length > 0) {
     fail(`Unknown argument(s): ${unknownArgs.join(", ")}. Use --help for usage.`);
   }
@@ -292,6 +385,7 @@ async function main() {
     }
     console.log(`Validated ${brief.name}: ${parsed.projectId}, ${parsed.scenes.length} scenes, ${batches.length} scene batch(es), and one thumbnail.`);
     console.log(`Scene batch sizes: ${batches.map((batch) => batch.length).join(", ")}.`);
+    console.log(`Sequential mode would make ${parsed.scenes.length + 1} single-prompt executions (scenes plus thumbnail), ${retries} retries each.`);
     console.log(`Legacy stickman style is upgraded in ${upgraded} scene prompt(s) and the staged brief.`);
     console.log("Scene-specific action, setting, and character consistency guidance is present in every scene prompt.");
     console.log("Recurring people, groups, locations, and occasions have explicit continuity guidance.");
@@ -303,6 +397,11 @@ async function main() {
 
   await waitForFlowServer();
   await waitForProject();
+
+  if (sequential) {
+    await runSequential({ parsed, brief, retries, resume });
+    return;
+  }
 
   const timestamp = new Date().toISOString().replace(/[-:]/g, "").replace(/\.\d{3}Z$/, "Z");
   const runProject = `${parsed.projectId}_flow_${timestamp}`;
