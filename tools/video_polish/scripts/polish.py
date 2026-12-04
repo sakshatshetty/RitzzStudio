@@ -7,13 +7,13 @@ usage: python polish.py in.mp4 out.mp4 [--preset warm_cinematic] [--places extra
 import argparse, json, os, sys, subprocess, re, random, time
 import numpy as np, cv2
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
-import events as EV, layout as LY, handwriting as HW, sfx as SF, grade as GR, subtitles as SB
+import events as EV, layout as LY, handwriting as HW, sfx as SF, grade as GR, subtitles as SB, annotations as AN, overlays as OV
 ap = argparse.ArgumentParser(); ap.add_argument('inp'); ap.add_argument('out'); ap.add_argument('--preset', default='warm_cinematic', choices=list(GR.PRESETS))
 ap.add_argument('--places'); ap.add_argument('--exclude', default=''); ap.add_argument('--sfx-dir'); ap.add_argument('--no-editorial', action='store_true'); ap.add_argument('--no-sfx', action='store_true')
 ap.add_argument('--no-grade', action='store_true'); ap.add_argument('--analyze-only', action='store_true'); ap.add_argument('--start', type=float, default=0); ap.add_argument('--duration', type=float)
 ap.add_argument('--words'); ap.add_argument('--strength', type=float, default=1.0); ap.add_argument('--font'); ap.add_argument('--workdir'); ap.add_argument('--min-gap', type=float, default=1.2)
 ap.add_argument('--font-frac', type=float, default=0.16, help='editorial font height as a fraction of video height'); ap.add_argument('--key-gap', type=float, default=8.0, help='min seconds between an other-information editorial and any other editorial'); ap.add_argument('--no-key', action='store_true', help='numbers and places only'); ap.add_argument('--keywords', help='file with extra key phrases (one per line) that deserve a callout'); ap.add_argument('--no-clicks', action='store_true', help='no click sound on image changes'); ap.add_argument('--click-prob', type=float, default=0.3, help='chance that an image change gets a click (random subset)'); ap.add_argument('--grain', type=float, default=0.5, help='film grain amount 0..1 (0 = off)'); ap.add_argument('--crf', type=int, default=20); ap.add_argument('--max-mbps', type=float, help='video bitrate ceiling (default scales with resolution: 8 Mbps at 1080p)'); ap.add_argument('--subtitles', default='off', choices=['off', 'auto', 'on'], help='burn in English subtitles (auto = skip if captions are already burned in)'); ap.add_argument('--sub-font'); ap.add_argument('--srt-only', action='store_true', help='write the .srt but do not burn subtitles'); ap.add_argument('--fix', default='', help='misheard words: "Humpy=Hampi,Talikot=Talikota"'); ap.add_argument('--events', help='use/edit an existing events.json (skip detection and placement)')
-ap.add_argument('--click-every', default='3,4', help='mouse click on every Nth image change, N random in this range'); ap.add_argument('--scene-every', default='3', help='no run of this many consecutive scenes may be without an editorial'); ap.add_argument('--editorial-style', default='v1', choices=['v1', 'v2', 'v3', 'v4'], help='v1 handwritten+underline, v2 highlighter marker, v3 sticker pop, v4 label tape'); ap.add_argument('--subtitle-style', default='v1', choices=['v1', 'v2', 'v3', 'v4'], help='v1 classic, v2 karaoke (spoken word in yellow), v3 pop (3 words, caps), v4 cinematic (gold serif, words fade in)'); ap.add_argument('--target-mbps', type=float, default=0.0, help='encode at this average video bitrate (Mbps at 1080p, scaled by resolution) instead of CRF; use 10 when the file goes to the upload workflow (needs 8-12 Mbps)'); ap.add_argument('--no-lists', action='store_true', help='do not add one editorial per list item')
+ap.add_argument('--click-every', default='3,4', help='mouse click on every Nth image change, N random in this range'); ap.add_argument('--scene-every', default='3', help='no run of this many consecutive scenes may be without an editorial'); ap.add_argument('--editorial-style', default='v1', choices=['v1', 'v2', 'v3', 'v4'], help='v1 handwritten+underline, v2 highlighter marker, v3 sticker pop, v4 label tape'); ap.add_argument('--subtitle-style', default='v1', choices=['v1', 'v2', 'v3', 'v4'], help='v1 classic, v2 karaoke (spoken word in yellow), v3 pop (3 words, caps), v4 cinematic (gold serif, words fade in)'); ap.add_argument('--target-mbps', type=float, default=0.0, help='encode at this average video bitrate (Mbps at 1080p, scaled by resolution) instead of CRF; use 10 when the file goes to the upload workflow (needs 8-12 Mbps)'); ap.add_argument('--no-lists', action='store_true', help='do not add one editorial per list item'); ap.add_argument('--annotations', help='annotations.json from the image review: per-scene editorials, arrows and pop-up zooms (see ANNOTATION_GUIDE.md)'); ap.add_argument('--editorials', choices=['auto', 'from-file', 'merge'], help='with --annotations: from-file = only the editorials in the file; merge (default) = those in the file first, then automatic ones for numbers/places it missed; auto = ignore the editorials in the file'); ap.add_argument('--scene-offset', type=int, default=0, help='number of scenes before the processed range (use with --start when testing a slice)'); ap.add_argument('--overlay-secs', type=float, default=2.4, help='how long an arrow / pop-up zoom stays')
 a = ap.parse_args()
 work = a.workdir or os.path.splitext(a.out)[0]+'_work'; os.makedirs(work, exist_ok=True)
 def sh(cmd): return subprocess.run(cmd, check=True, capture_output=True, text=True)
@@ -57,8 +57,26 @@ cf = os.path.join(work, 'cuts.json')
 if os.path.exists(cf) and not a.start and not a.duration: cuts = json.load(open(cf))
 else:
     r = subprocess.run(['ffmpeg', '-v', 'info', '-ss', str(start), '-t', str(dur), '-i', a.inp, '-vf', "scale=320:-2,select='gt(scene,0.30)',metadata=print:file=-", '-an', '-f', 'null', '-'], capture_output=True, text=True)
-    cuts = [float(m)+start for m in re.findall(r'pts_time:([\d.]+)', r.stdout+r.stderr)]; json.dump(cuts, open(cf, 'w'))
+    cuts = [float(m)+start for m in re.findall(r'pts_time:([\d.]+)', r.stdout+r.stderr)]; (json.dump(cuts, open(cf, 'w')) if not a.start and not a.duration else None)   # only cache cuts from a full-video run
 print(f'scenes: {len(cuts)+1} (image changes: {len(cuts)})')
+# ---------- 1d. annotations (editorials / arrows / pop-ups decided by the image review) ----------
+file_ev = []; ann_over = []; ann_skipped = []; emode = 'auto'
+if a.annotations:
+    ann = AN.load(a.annotations); emode = a.editorials or 'merge'; scn_all = EV.scene_bounds(cuts, start, start+dur)
+    if ann.get('scene_count') is not None and not a.start and not a.scene_offset and ann['scene_count'] != len(scn_all):
+        sys.exit(f"annotations expect {ann['scene_count']} scenes but the video has {len(scn_all)} (image changes detected: {len(cuts)}). Fix scene_count or the cuts before polishing.")
+    for sid, ent in sorted(ann['scenes'].items()):
+        k = int(sid.split('_')[1])-1-a.scene_offset
+        if not 0 <= k < len(scn_all): continue
+        q0, q1 = scn_all[k]
+        for it in ent.get('items', []):
+            m_ = AN.find_phrase(words, it['phrase'], q0, q1)
+            if not m_: ann_skipped.append((sid, it['type'], it['phrase'], 'phrase not heard in this scene')); continue
+            if it['type'] == 'editorial':
+                if emode != 'auto': file_ev.append(dict(kind=it.get('kind', 'key'), text=it['text'], t0=m_[0], t1=m_[1], score=11, zone=it.get('zone'), sid=sid))
+            else: ann_over.append(dict(it, t0=m_[0], t1=m_[1], q0=q0, q1=q1, sid=sid))
+    print(f'annotations: {len(file_ev)} editorials, {len(ann_over)} arrows/pop-ups resolved; {len(ann_skipped)} items skipped (phrase not heard)')
+    for x_ in ann_skipped[:20]: print('  SKIPPED', *x_)
 # ---------- 2. events + safe placement ----------
 ef = os.path.join(work, 'events.json'); placed = []; skipped = []; EDSTYLE = a.editorial_style
 def mk_editorial(rec, i=0, wrap=None):
@@ -76,6 +94,11 @@ elif not a.no_editorial:
     for c in pool: c['score'] = 6
     if not a.no_key: pool += [c for c in EV.extract_important(words, extra, exl) if start <= c['t0'] <= start+dur]
     EV.punctuate(evs, words); EV.punctuate(pool, words)
+    if a.annotations and emode != 'auto':
+        near = lambda c: any(abs(c['t0']-f['t0']) < 1.2 or c['text'].lower() == f['text'].lower().rstrip('?!.') for f in file_ev)
+        if emode == 'from-file': evs = []; pool = []
+        else: evs = [e for e in evs if not near(e)]; pool = [c for c in pool if not near(c)]
+        evs = file_ev+evs
     scenes = EV.scene_bounds(cuts, start, start+dur); cut_arr = np.array(sorted(cuts)); fpx0 = H*a.font_frac; used = []
     def try_place(e):
         """place one editorial inside its own scene (never crossing an image change); returns a record or None."""
@@ -93,7 +116,7 @@ elif not a.no_editorial:
             for sc, wrap in ((1.0, False), (0.86, False), (0.86, True), (0.74, False), (0.74, True), (0.63, True), (0.54, True), (0.46, True)):
                 if wrap and ' ' not in e['text'].strip(): continue
                 ed = mk_editorial(dict(text=e['text'], style=EDSTYLE, font_px=fpx0*sc, max_w=int(W*0.62), ink=(255, 255, 255), under=(255, 179, 71), angle=0.0, seed=0), wrap=wrap)
-                bw, bh = ed.box; pos = LY.place(mask, bw*1.12, bh*1.12, W, H, avoid=avoid, max_overlap=tol)
+                bw, bh = ed.box; pos = LY.place(mask, bw*1.12, bh*1.12, W, H, avoid=avoid, max_overlap=tol, prefer=AN.ZONES.get(e.get('zone'), (0.5, 0.18)))
                 if pos: break
             if pos: break
         if not pos: return None
@@ -111,7 +134,7 @@ elif not a.no_editorial:
         else: skipped.append(dict(e, reason='no safe space (faces/diagram/caption) or too close to an image change'))
     # coverage: no run of `--scene-every` consecutive scenes may be without an editorial
     gap = int(a.scene_every.split(',')[0]); tries = 0
-    while not a.no_key and tries < 6:
+    while not a.no_key and emode != 'from-file' and tries < 6:
         tries += 1; need = EV.uncovered_runs(scenes, [p['t0'] for p in placed], gap)
         if not need: break
         progressed = False
@@ -131,15 +154,65 @@ elif not a.no_editorial:
     print(f'scenes: {len(scenes)}; editorials placed: {len(placed)} (style {EDSTYLE}); skipped: {len(skipped)}; runs of {gap}+ scenes still without one: {len(left)}  -> {ef}')
     for p in placed[:80]: print(f"  {p['t0']:7.1f}s  {p['kind']:6s} {p['text']}")
     for s_ in skipped[:40]: print(f"  SKIPPED {s_['t0']:.1f}s {s_['text']}: {s_['reason']}")
+# ---------- 2b. arrows and pop-up zooms from the annotations ----------
+overlays = []
+if a.events and os.path.exists(a.events): overlays = json.load(open(a.events)).get('overlays', [])
+elif ann_over:
+    def active_boxes(t0_, t1_):
+        return [(p['x'], p['y'], p['x']+int(p['w']*1.12), p['y']+int(p['h']*1.12)) for p in placed if p['t0'] < t1_ and p['t1'] > t0_]+[tuple(o['bbox']) for o in overlays if o['t0'] < t1_ and o['t1'] > t0_]
+    for o in sorted(ann_over, key=lambda o: o['t0']):
+        t0 = max(start, o['t0']-0.05); t1 = min(o['q1']-0.1, t0+a.overlay_secs)
+        if t1-t0 < 0.8: ann_skipped.append((o['sid'], o['type'], o['phrase'], 'too close to the next image change')); continue
+        frames = []
+        for tt in np.linspace(t0, max(t0, t1-0.05), 4):
+            cap.set(cv2.CAP_PROP_POS_MSEC, tt*1000); ok, fr = cap.read()
+            if ok: frames.append(fr)
+        if not frames: continue
+        mask = LY.window_mask(frames); avoid = active_boxes(t0, t1)
+        if o['type'] == 'arrow':
+            tip = (o['target'][0]*W, o['target'][1]*H); length = H*0.22; ch_ = OV.choose_direction(mask, tip, length, W, H, avoid, prefer=o.get('from'))
+            if not ch_: ann_skipped.append((o['sid'], 'arrow', o['phrase'], 'no clear side for the arrow')); continue
+            ar = OV.Arrow(tip, ch_[1], length, H, seed=len(overlays)); overlays.append(dict(kind='arrow', text=o['phrase'].upper(), sid=o['sid'], t0=round(t0, 2), t1=round(t1, 2), tip=[round(tip[0], 1), round(tip[1], 1)], dir=ch_[0], length=round(length, 1), seed=len(overlays), bbox=[ar.x0, ar.y0, ar.x0+ar.w, ar.y0+ar.h]))
+        else:
+            rg = o['region']; bx = [int(rg[0]*W), int(rg[1]*H), max(8, int((rg[2]-rg[0])*W)), max(8, int((rg[3]-rg[1])*H))]
+            if min(H*0.34/bx[3], W*0.40/bx[2]) < 1.3: ann_skipped.append((o['sid'], 'popup', o['phrase'], 'region is already large on screen')); continue
+            src_t = round(t0+0.3, 2); cap.set(cv2.CAP_PROP_POS_MSEC, src_t*1000); ok, fr0 = cap.read()
+            if not ok: continue
+            pos = None
+            for fh in (0.34, 0.28, 0.22):          # a smaller card when the picture is crowded
+                if min(H*fh/bx[3], W*fh*1.18/bx[2]) < 1.3: break
+                card = OV.ZoomCard(fr0, tuple(bx), max_h_frac=fh, max_w_frac=fh*1.18); cw_, ch2 = card.box
+                for tol in (0.012, 0.03, 0.06, 0.12):
+                    pos = LY.place(mask, cw_*1.12, ch2*1.12, W, H, avoid=avoid, max_overlap=tol)
+                    if pos: break
+                if pos: break
+            if not pos: ann_skipped.append((o['sid'], 'popup', o['phrase'], 'no safe space')); continue
+            overlays.append(dict(kind='popup', text=o['phrase'].upper(), sid=o['sid'], t0=round(t0, 2), t1=round(t1, 2), src_t=src_t, box=bx, frac=fh, cx=int(pos[0]-(card.w-cw_)//2), cy=int(pos[1]-(card.h-ch2)//2), angle=round(random.Random(hash(o['phrase']) & 0xffff).uniform(-3, 3), 2), bbox=[pos[0], pos[1], pos[0]+int(cw_*1.12), pos[1]+int(ch2*1.12)]))
+    print(f"overlays: {sum(o['kind'] == 'arrow' for o in overlays)} arrows, {sum(o['kind'] == 'popup' for o in overlays)} pop-up zooms; skipped annotation items: {len(ann_skipped)}")
+    for o in overlays: print(f"  {o['t0']:7.1f}s  {o['kind']:5s} {o['sid']} {o['text']}")
+    for x_ in ann_skipped[-20:]: print('  SKIPPED', *x_)
+    d_ = json.load(open(ef)) if os.path.exists(ef) else dict(placed=placed, skipped=skipped)
+    d_['overlays'] = overlays; json.dump(d_, open(ef, 'w'), indent=1)
 if a.analyze_only: sys.exit()
 # ---------- 3. sfx ----------
 audio_in = a.inp; mixwav = None
 if not a.no_sfx:
-    evs_sfx = SF.plan([dict(p) for p in placed], cuts, start+dur, clicks=not a.no_clicks, click_every=tuple(int(x) for x in a.click_every.split(',')[:1]+a.click_every.split(',')[-1:])); evs_sfx = [(t-start, k) for t, k in evs_sfx if start <= t <= start+dur]
+    evs_sfx = SF.plan([dict(p) for p in placed+overlays], cuts, start+dur, clicks=not a.no_clicks, click_every=tuple(int(x) for x in a.click_every.split(',')[:1]+a.click_every.split(',')[-1:])); evs_sfx = [(t-start, k) for t, k in evs_sfx if start <= t <= start+dur]
     mixwav = os.path.join(work, 'sfx.wav'); SF.build(evs_sfx, dur, mixwav, a.sfx_dir)
     from collections import Counter; print('sfx:', len(evs_sfx), 'events', dict(Counter(k for _, k in evs_sfx)), f'(mouse click every {a.click_every} image changes, of {len(cuts)})')
 # ---------- 4. render ----------
 objs = [(mk_editorial(p, i), p) for i, p in enumerate(placed)]
+ovs = []
+for o in overlays:
+    if o['kind'] == 'arrow': ovs.append((OV.Arrow(tuple(o['tip']), OV.DIRS[o['dir']], o['length'], H, seed=o.get('seed', 0)), o, None, None))
+    else:
+        cap.set(cv2.CAP_PROP_POS_MSEC, o['src_t']*1000); ok, fr0 = cap.read()
+        if ok: c_ = OV.ZoomCard(fr0, tuple(o['box']), max_h_frac=o.get('frac', 0.34), max_w_frac=o.get('frac', 0.34)*1.18, angle=o.get('angle', 2.5)); ovs.append((c_, o, o['cx'], o['cy']))
+def blit(fr, rgb, al, x, y):
+    h_, w_ = al.shape; x0 = max(0, x); y0 = max(0, y); x1 = min(W, x+w_); y1 = min(H, y+h_)
+    if x1 <= x0 or y1 <= y0: return
+    ar = al[y0-y:y1-y, x0-x:x1-x][..., None]; rr = rgb[y0-y:y1-y, x0-x:x1-x]; reg = fr[y0:y1, x0:x1].astype(np.float32)/255.0
+    fr[y0:y1, x0:x1] = np.clip((rr+reg*(1-ar))*255, 0, 255).astype(np.uint8)
 cmd = ['ffmpeg', '-y', '-v', 'error', '-f', 'rawvideo', '-pix_fmt', 'bgr24', '-s', f'{W}x{H}', '-r', f'{fps}', '-i', '-']
 gp = os.path.join(work, 'gradient.png'); fg = None
 if not a.no_grade:
@@ -174,6 +247,9 @@ for i in range(n):
             if x1 <= x0 or y1 <= y0: continue
             ar = al[y0-y:y1-y, x0-x:x1-x][..., None]; rr = rgb[y0-y:y1-y, x0-x:x1-x]
             reg = fr[y0:y1, x0:x1].astype(np.float32)/255.0; fr[y0:y1, x0:x1] = np.clip((rr+reg*(1-ar))*255, 0, 255).astype(np.uint8)
+    for ov_, o, cx_, cy_ in ovs:
+        if o['t0'] <= t < o['t1']:
+            rgb, al = ov_.render(t-o['t0'], o['t1']-o['t0']); blit(fr, rgb, al, ov_.x0 if cx_ is None else cx_, ov_.y0 if cy_ is None else cy_)
     if grain_tex is not None: fr = np.clip(fr.astype(np.float32)+grain_tex[(i//grain_every) % 4], 0, 255).astype(np.uint8)
     pr.stdin.write(fr.tobytes())
     if i % 600 == 0 and i: print(f'  {i}/{n} frames ({time.time()-t_wall:.0f}s)', flush=True)
