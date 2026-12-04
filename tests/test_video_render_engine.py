@@ -1041,3 +1041,39 @@ def test_missing_image_fails(
             tmp_path / "audio.wav",
             tmp_path / "output.mp4",
         )
+
+
+def test_large_filter_graph_is_passed_as_a_file_not_a_single_argument(tmp_path, monkeypatch):
+    """Linux rejects one argument above 128 KiB (E2BIG); a 196-scene graph is larger."""
+    from modules.video.render_engine import FFmpegVideoRenderer
+    seen = {}
+
+    class Done:
+        returncode = 0
+        stdout = "ffmpeg version 7.1 x"
+        stderr = ""
+
+    def fake_run(cmd, **kw):
+        if "-version" in cmd:
+            return Done()
+        seen["cmd"] = cmd
+        return Done()
+
+    engine = FFmpegVideoRenderer(ffmpeg_path="ffmpeg")
+    monkeypatch.setattr("modules.video.render_engine.subprocess.run", fake_run)
+    args = engine._filter_script_file_arguments(tmp_path / "g.txt")
+    assert args[0] == "-/filter_complex"
+    Done.stdout = "ffmpeg version 6.0 x"
+    assert engine._filter_script_file_arguments(tmp_path / "g.txt")[0] == "-filter_complex_script"
+    assert FFmpegVideoRenderer.FILTER_SCRIPT_FILE_THRESHOLD_CHARS < 100_000
+
+
+def test_render_works_when_the_filter_graph_is_forced_into_a_file(tmp_path, monkeypatch):
+    monkeypatch.setattr(FFmpegVideoRenderer, "FILTER_SCRIPT_FILE_THRESHOLD_CHARS", 0)
+    images = create_test_images(tmp_path)
+    assembly_plan = create_assembly_plan(images)
+    narration = create_test_audio(tmp_path, duration_seconds=3.0)
+    out = tmp_path / "from_file.mp4"
+    FFmpegVideoRenderer().render(assembly_plan, create_motion_plan(), narration, out)
+    assert out.exists() and out.stat().st_size > 0
+    assert not list(tmp_path.glob(".*filter_complex*"))

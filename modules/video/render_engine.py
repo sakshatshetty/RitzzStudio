@@ -72,6 +72,8 @@ class FFmpegVideoRenderer:
     }
 
     DURATION_TOLERANCE_SECONDS = 0.25
+    # Linux limits one argument to 128 KiB; stay well below it.
+    FILTER_SCRIPT_FILE_THRESHOLD_CHARS = 60_000
     _EBU_R128_SUMMARY_PATTERN = re.compile(
         r"Integrated loudness:\s*I:\s*"
         r"(-?(?:\d+(?:\.\d*)?|\.\d+))\s*LUFS"
@@ -653,11 +655,19 @@ class FFmpegVideoRenderer:
         for sound_effect_path in sound_effect_paths:
             command.extend(["-i", str(sound_effect_path)])
 
+        # Long videos produce a filter graph above the 128 KiB single-argument
+        # limit on Linux (E2BIG), so a large graph is passed as a file.
+        filter_script_file = None
+        if len(filter_script) > self.FILTER_SCRIPT_FILE_THRESHOLD_CHARS:
+            filter_script_file = output_path.with_name(
+                f".{output_path.stem}.filter_complex.txt"
+            )
+            filter_script_file.write_text(filter_script, encoding="utf-8")
+            command.extend(self._filter_script_file_arguments(filter_script_file))
+        else:
+            command.extend(["-filter_complex", filter_script])
         command.extend(
             [
-                "-filter_complex",
-                filter_script,
-
                 "-map",
                 "[vout]",
             ]
@@ -711,6 +721,8 @@ class FFmpegVideoRenderer:
                 check=False,
             )
         finally:
+            if filter_script_file is not None:
+                filter_script_file.unlink(missing_ok=True)
             if gemini_mask_file is not None:
                 gemini_mask_file.unlink(missing_ok=True)
 
@@ -840,6 +852,24 @@ class FFmpegVideoRenderer:
     # -----------------------------------------------------------------
     # Filter generation
     # -----------------------------------------------------------------
+
+    def _filter_script_file_arguments(self, script_file: Path) -> list[str]:
+        """ffmpeg 7+ reads a filter graph with -/filter_complex FILE; older builds
+        use -filter_complex_script, which ffmpeg 8+ removed."""
+        try:
+            banner = subprocess.run(
+                [self.ffmpeg_path, "-version"],
+                capture_output=True,
+                text=True,
+                check=False,
+            ).stdout
+            match = re.search(r"ffmpeg version\s+[nN]?(\d+)", banner)
+            major = int(match.group(1)) if match else 7
+        except OSError:
+            major = 7
+        if major >= 7:
+            return ["-/filter_complex", str(script_file)]
+        return ["-filter_complex_script", str(script_file)]
 
     def build_filter_script(
         self,
