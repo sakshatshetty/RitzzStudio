@@ -137,10 +137,10 @@ def test_script_fixes_misheard_names_but_keeps_timing():
     assert fixed[3]["start"] == words[3]["start"] and len(fixed) == len(words)
 
 
-def test_default_uses_only_idea_phrases_from_the_annotations_file():
+def test_default_takes_every_editorial_from_the_annotations_file():
     import re
     src = (SCRIPTS/"polish.py").read_text(encoding="utf8")
-    assert "emode = a.editorials or 'phrases'" in src and "len(AN.toks(it['text'])) < 2" in src
+    assert "emode = a.editorials or 'from-file'" in src
 
 
 def test_questions_become_editorials_without_filler_lead():
@@ -148,3 +148,12 @@ def test_questions_become_editorials_without_filler_lead():
     words = _w("Some are treaties. So what does a navy actually do without an ocean? Quite a lot. Why? Then it ended.")
     qs = EV.extract_questions(words)
     assert [q["text"] for q in qs] == ["What does a navy actually do without an ocean?"]
+
+
+def test_phrases_match_spoken_numbers_spelling_and_joined_words():
+    W = lambda s: [dict(word=x, start=i*0.3, end=i*0.3+0.25) for i, x in enumerate(s.split())]
+    assert AN.find_phrase(W("The lake sits about 3,800 metres above sea level"), "three thousand eight hundred meters", 0, 9)
+    assert AN.find_phrase(W("is nineteen sixty-three. Then"), "nineteen sixty three", 0, 9)
+    assert AN.find_phrase(W("On March 23rd, 1879 forces"), "March twenty third", 0, 9)
+    assert AN.find_phrase(W("Why call riverboats a navy?"), "why call river boats a navy", 0, 9)
+    assert AN.find_phrase(W("so what happened"), "completely different", 0, 9) is None

@@ -69,9 +69,9 @@ else:
     cuts = [float(m)+start for m in re.findall(r'pts_time:([\d.]+)', r.stdout+r.stderr)]; (json.dump(cuts, open(cf, 'w')) if not a.start and not a.duration else None)   # only cache cuts from a full-video run
 print(f'scenes: {len(cuts)+1} (image changes: {len(cuts)})' + (' [from the plan]' if plan_scenes else ' [detected]'))
 # ---------- 1d. annotations (editorials / arrows / pop-ups decided by the image review) ----------
-file_ev = []; ann_over = []; ann_skipped = []; emode = 'auto'; face_scenes = []   # face_scenes: (t0, t1, [face boxes]) for scenes whose faces the review listed
+file_ev = []; ann_over = []; ann_skipped = []; ann_approx = []; emode = 'auto'; face_scenes = []   # face_scenes: (t0, t1, [face boxes]) for scenes whose faces the review listed
 if a.annotations:
-    ann = AN.load(a.annotations); emode = a.editorials or 'phrases'      # default: only the file's idea phrases / questions (2+ words); numbers, dates, places, names and lists always come from the narration, so nothing doubles up; scn_all = EV.scene_bounds(cuts, start, start+dur)
+    ann = AN.load(a.annotations); emode = a.editorials or 'from-file'      # default: every editorial comes from the review (annotations.json); the narration analysis below is only used with --editorials auto|merge; scn_all = EV.scene_bounds(cuts, start, start+dur)
     if plan_scenes and ann.get('scene_count') not in (None, len(plan_scenes)):
         sys.exit(f"annotations expect {ann['scene_count']} scenes but the plan has {len(plan_scenes)}.")
     if not plan_scenes and ann.get('scene_count') is not None and not a.start and not a.scene_offset and ann['scene_count'] != len(scn_all):
@@ -90,6 +90,7 @@ if a.annotations:
         if faces_ is not None: face_scenes.append((q0, q1, faces_))
         for it in ent.get('items', []):
             m_ = AN.find_phrase(words, it['phrase'], q0, q1)
+            if not m_ and it['type'] == 'editorial': m_ = (q0+0.1, q0+0.9); ann_approx.append((sid, it['phrase']))      # words not matched: still shown, at the start of its scene
             if not m_: ann_skipped.append((sid, it['type'], it['phrase'], 'phrase not heard in this scene')); continue
             if it['type'] == 'editorial':      # older files: editorials are normally added automatically by polish
                 if emode == 'phrases' and (len(AN.toks(it['text'])) < 2 or it.get('kind') in ('number', 'place', 'name', 'list')): continue      # one words and things polish finds itself
@@ -97,6 +98,7 @@ if a.annotations:
             else: ann_over.append(dict(it, t0=m_[0], t1=m_[1], q0=q0, q1=q1, sid=sid))
     print(f'annotations: {len(file_ev)} editorials, {len(ann_over)} arrows/pop-ups resolved; {len(ann_skipped)} items skipped (phrase not heard)')
     for x_ in ann_skipped[:20]: print('  SKIPPED', *x_)
+    for x_ in ann_approx: print('  TIMING APPROXIMATE (words not matched; shown at scene start)', *x_)
 # ---------- 2. events + safe placement ----------
 ef = os.path.join(work, 'events.json'); placed = []; skipped = []; EDSTYLE = a.editorial_style
 def mk_editorial(rec, i=0, wrap=None):
@@ -138,29 +140,37 @@ elif not a.no_editorial:
         evs = file_ev+evs
     scenes = EV.scene_bounds(cuts, start, start+dur); cut_arr = np.array(sorted(cuts)); fpx0 = H*a.font_frac; used = []
     def try_place(e):
-        """place one editorial inside its own scene (never crossing an image change); returns a record or None."""
+        """place one editorial inside its own scene (never crossing an image change). It is never skipped: the box shrinks, then may share space with other
+        callouts, and only a face is protected. Returns a record."""
         k = int(np.searchsorted(cut_arr, e['t0']+0.05)); scene_end = float(cut_arr[k]) if k < len(cut_arr) else start+dur
-        scene_end = min(scene_end, start+dur); t0 = max(start, e['t0']-0.03); t1 = min(scene_end-0.08, max(e['t1']+1.4, t0+2.2), t0+4.0) if 'show_until' not in e else min(scene_end-0.08, max(e['show_until'], t0+0.8))
-        if t1-t0 < (0.7 if 'show_until' in e else 0.9): return None
-        if not e.get('list') and any((not r_.get('list')) and u0 < t1 and u1 > t0+0.5 for (u0, u1, _bx, r_) in used): return None      # one callout on screen at a time (list items may share the screen)
+        scene_start = float(cut_arr[k-1]) if k > 0 else start
+        scene_end = min(scene_end, start+dur); t0 = max(start, e['t0']-0.03); t1 = min(scene_end-0.03, max(e['t1']+1.4, t0+2.2), t0+4.0) if 'show_until' not in e else min(scene_end-0.03, max(e['show_until'], t0+0.8))
+        if t1-t0 < 0.4: t0 = max(scene_start, t1-0.4)            # spoken in the last instants of a scene: shown for what is left of it (written fast), never carried onto the next image
+        t1 = max(t1, t0+0.15)
         frames = []
         for tt in np.linspace(t0, max(t0, t1-0.05), 4):
             cap.set(cv2.CAP_PROP_POS_MSEC, tt*1000); ok, fr = cap.read()
             if ok: frames.append(fr)
-        if not frames: return None
-        fs = next((f_ for (q0_, q1_, f_) in face_scenes if q0_-0.05 <= e['t0'] < q1_), None)      # the review listed this scene's faces: text may go anywhere else
-        mask = LY.window_mask(frames, faces_only=True, boxes=fs) if fs is not None else LY.window_mask(frames); avoid = [bx for (u0, u1, bx, _r) in used if u0 < t1 and u1 > t0+0.4]; priority = e.get('score', 0) >= 5
-        for tol in ((0.012, 0.03, 0.06) if priority else (0.012, 0.03)):
-            pos = None
-            for sc, wrap in ((1.0, False), (0.86, False), (0.86, True), (0.74, False), (0.74, True), (0.63, True), (0.54, True), (0.46, True)):
-                if wrap and ' ' not in e['text'].strip(): continue
-                ed = mk_editorial(dict(text=e['text'], style=EDSTYLE, font_px=fpx0*sc, max_w=int(W*0.62), ink=(255, 255, 255), under=(255, 179, 71), angle=0.0, seed=0), wrap=wrap)
-                bw, bh = ed.box; pos = LY.place(mask, bw*1.12, bh*1.12, W, H, avoid=avoid, max_overlap=tol, prefer=AN.ZONES.get(e.get('zone'), (0.5, 0.18)))
+        if not frames: cap.set(cv2.CAP_PROP_POS_MSEC, t0*1000); ok, fr = cap.read(); frames = [fr] if ok else [np.zeros((H, W, 3), np.uint8)]
+        fs = next((f_ for (q0_, q1_, f_) in face_scenes if q0_-0.05 <= e['t0'] < q1_), None)
+        if fs is None and emode == 'from-file' and a.annotations: fs = []        # reviewed scene without a faces entry: no faces to protect
+        mask = LY.window_mask(frames, faces_only=True, boxes=fs) if fs is not None else LY.window_mask(frames)
+        avoid_all = [bx for (u0, u1, bx, _r) in used if u0 < t1 and u1 > t0+0.2]
+        pos = None; ed = None
+        for av in (avoid_all, []):          # first keep clear of other callouts on screen, then (last resort) share space with them
+            for tol in (0.0, 0.012, 0.03, 0.08, 0.2):
+                for sc, wrap in ((1.0, False), (0.86, False), (0.86, True), (0.74, False), (0.74, True), (0.63, True), (0.54, True), (0.46, True), (0.38, True)):
+                    if wrap and ' ' not in e['text'].strip(): continue
+                    ed = mk_editorial(dict(text=e['text'], style=EDSTYLE, font_px=fpx0*sc, max_w=int(W*0.62), ink=(255, 255, 255), under=(255, 179, 71), angle=0.0, seed=0), wrap=wrap)
+                    bw, bh = ed.box; pos = LY.place(mask, bw*1.12, bh*1.12, W, H, avoid=av, max_overlap=tol, prefer=AN.ZONES.get(e.get('zone'), (0.5, 0.18)))
+                    if pos: break
                 if pos: break
             if pos: break
-        if not pos: return None
+        if not pos:                          # nothing fits without touching a face: put it at the preferred anchor anyway
+            sc, wrap = 0.38, (' ' in e['text'].strip()); ed = mk_editorial(dict(text=e['text'], style=EDSTYLE, font_px=fpx0*sc, max_w=int(W*0.62), ink=(255, 255, 255), under=(255, 179, 71), angle=0.0, seed=0), wrap=wrap)
+            bw, bh = ed.box; zx, zy = AN.ZONES.get(e.get('zone'), (0.5, 0.18)); pos = (int(min(max(W*0.03, zx*W-bw/2), W-bw-W*0.03)), int(min(max(H*0.03, zy*H-bh/2), H*0.77-bh)), 1.0)
         x, y, ov = pos
-        lum = float(np.mean([cv2.cvtColor(f[y:y+bh, x:x+bw], cv2.COLOR_BGR2GRAY).mean() for f in frames if f[y:y+bh, x:x+bw].size]))/255
+        lum = float(np.mean([cv2.cvtColor(f[y:y+bh, x:x+bw], cv2.COLOR_BGR2GRAY).mean() for f in frames if f[y:y+bh, x:x+bw].size] or [128]))/255
         dark_bg = lum < 0.45; ink = (255, 244, 220) if dark_bg else (42, 26, 16); under = (255, 179, 71) if dark_bg else (200, 64, 42)
         ang = random.Random(hash(e['text']) & 0xffff).uniform(-2.2, 2.2) if EDSTYLE != 'v4' else random.Random(hash(e['text']) & 0xffff).uniform(-1.2, 1.2)
         rec = dict(kind=e['kind'], text=e['text'].upper(), style=EDSTYLE, t0=round(t0, 2), t1=round(t1, 2), x=x, y=y, w=bw, h=bh, font_px=round(fpx0*sc, 1), wrap=bool(wrap), max_w=int(W*0.62), ink=ink, under=under, angle=round(ang, 2), overlap=round(ov, 4), seed=len(placed), list=bool(e.get('list')))
@@ -281,7 +291,8 @@ for i in range(n):
     if subs: subs.apply(fr, t)
     for ed, p in objs:
         if p['t0'] <= t < p['t1']:
-            rgb, al = ed.render(t-p['t0'], p['t1']-p['t0']); x = p['x']-int((ed.w-p['w'])/2); y = p['y']-int((ed.h-p['h'])/2)
+            d_ = p['t1']-p['t0']; k_ = max(1.0, 1.5/d_)      # a short window (spoken near a cut): the write-on is played faster so it is complete before the cut
+            rgb, al = ed.render((t-p['t0'])*k_, d_*k_); x = p['x']-int((ed.w-p['w'])/2); y = p['y']-int((ed.h-p['h'])/2)
             x0 = max(0, x); y0 = max(0, y); x1 = min(W, x+ed.w); y1 = min(H, y+ed.h)
             if x1 <= x0 or y1 <= y0: continue
             ar = al[y0-y:y1-y, x0-x:x1-x][..., None]; rr = rgb[y0-y:y1-y, x0-x:x1-x]

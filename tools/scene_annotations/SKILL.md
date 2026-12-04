@@ -17,10 +17,17 @@ Input: **one folder path** from the user. Everything is read from, and written t
 ## 2. Review each scene
 View each image (batches of ~6 at a time are fine) next to its narration. Decide, per scene, zero or more items:
 
-**editorial** (idea phrases and questions only)
-- Write an editorial only for a question the narration asks or a key idea that carries the point ("Why keep a navy?", "No coastline", "Final and without appeal"): 2 to 6 words, never a single word. Numbers, dates, places, names and every item of an and/or list are added automatically while the video is polished: do NOT write those.
-- `text`: real words from that scene's narration (you may add `?` or `!`, and capitalisation). Max 48 characters. `phrase`: the spoken words that trigger it, exactly as in the narration. Optional `zone` to keep it off the subject: `top-left top-center top-right left right center bottom-left bottom-right`.
-- At most one per ~3 scenes, only where it adds meaning; skip scenes whose picture already says it.
+**editorial** (the big callout text; YOU write all of them, polish adds none of its own and skips none)
+Go through every sentence of every scene and write the editorials that carry its point. Each is the *key word or short phrase* (1-6 words, like a headline), not the whole sentence:
+- **Questions:** show the key part, not the whole question. "Why does a country with no sea keep a navy?" -> `Keep a navy?`; "How did a lost province become a national memory?" -> `National memory?`; "So what does a navy actually do without an ocean?" -> `Without an ocean?`. A sentence with two questions gets two editorials: "So why ships, and why call it a navy?" -> `Why ships?` and `Why a navy?`.
+- **Numbers, years, dates, amounts and measures: every one, always.** Several in one sentence = several editorials, one each ("Feb 14, 1879" and "April 5" are separate). Text in digits: `3,800 meters`, `March 23, 1879`, `£300,000`, `12 votes to 3`. Give a date its full form as one editorial.
+- **Names, places and every item of a list, always,** each as its own editorial, even several in one sentence (`Antofagasta`, `Mejillones`, `Cobija`, `Tocopilla`; `Bolivia`, `Peru`). People get their full name.
+- **Chapter markers** such as "Clue one" -> `Clue 1`.
+- **Idea phrases that carry the point** (`No coastline`, `Legal finality`, `Final and without appeal`).
+- `text`: words taken from that scene's narration (digits allowed; a plural may become singular: "ships" -> `Ship`). You may add `?`/`!` and capitalisation. Max 48 characters.
+- `phrase`: the spoken words that trigger it, exactly as in the narration (numbers as they are spoken: `three thousand eight hundred`, `nineteen sixty three`). Polish times the callout to when these words are heard, so choose the words you want it to appear on. It must not cross into a sentence you cannot see in that scene.
+- `zone` (optional): where it should sit when several fit. Polish only avoids faces, so zones are a preference, not a need.
+- Do not skip a number, name, place or list item because the picture is busy: polish places it anywhere except on a face.
 
 **faces** (every scene)
 - `faces` = a list of `[left, top, right, bottom]` boxes (fractions 0-1), one around each face or head that is visible (people, drawn characters, statues, animals with a clear face), a little looser than the face. Polish may put callout text anywhere in the scene except on these boxes. A scene with no faces gets `"faces": []`. Do this for every scene; it is what lets callouts use the whole picture.
@@ -31,13 +38,14 @@ View each image (batches of ~6 at a time are fine) next to its narration. Decide
 **popup** (a framed zoom card of a small region)
 - Only for something small (height 20% of the image or less and width under 30%: polish skips anything taller than 26% or wider than 30% because the card could not enlarge it; the validator warns), so the card enlarges it. Trace the object tightly. `region` = `[left, top, right, bottom]` fractions, a little looser than the object. `note` as above.
 
-Rules: a scene may hold an idea-phrase editorial plus ONE arrow or pop-up, never two of the latter. Roughly one arrow/pop-up every 8-10 seconds of video at most. Never annotate to fill space: an empty scene is fine. If you are not sure where the object is, skip it. Coordinates are fractions of the whole image, measured from the top-left corner.
+Rules: a scene may hold any number of editorials plus ONE arrow or pop-up (never an arrow and a pop-up together). Roughly one arrow/pop-up every 8-10 seconds of video at most. Never annotate to fill space: an empty scene is fine. If you are not sure where the object is, skip it. Coordinates are fractions of the whole image, measured from the top-left corner.
 
 ## 3. Write `annotations.json` into the folder
 ```json
 {"version": 1, "scene_count": <number of storyboard scenes>,
  "scenes": {"scene_012": {"faces": [[0.10, 0.08, 0.24, 0.30]], "items": [
-   {"type": "editorial", "text": "Why keep a navy?", "phrase": "keep a navy", "zone": "top-right"},
+   {"type": "editorial", "text": "Keep a navy?", "phrase": "keep a navy", "kind": "key"},
+   {"type": "editorial", "text": "3,800 meters", "phrase": "three thousand eight hundred meters", "kind": "number"},
    {"type": "arrow", "phrase": "the harbour", "target": [0.62, 0.48], "from": "left", "note": "lighthouse on the cliff"}]},
   "scene_013": {"faces": []}}}
 ```
@@ -51,4 +59,4 @@ python ~/.claude/skills/video-polish/scripts/annotations_preview.py "<folder>/an
 Fix every error the validator prints (unknown scene, phrase not in the narration, text words not in the narration, bad coordinates or face boxes, arrow + pop-up in one scene) and re-run until it says OK. Then open `annotations_preview.png` and check each arrow tip and pop-up box sits on what its `note` says and each green box sits on a face; correct any that are off by moving the point/box, or delete the item.
 
 ## 5. Report
-Tell the user: the folder, the brief used, scenes reviewed, counts of editorial phrases / arrows / pop-ups / face boxes, scenes skipped, the validator result, and the path of `annotations.json` and the preview image. Remind them it is used with `polish.py ... --annotations annotations.json` and that numbers, dates, places, names and lists are added by polish itself. Scene numbers are the storyboard scene ids. Polish reads `synced_video_plan.json` for their exact times (the GitHub polish workflow passes it automatically, and also uses `annotations.json` when it sits in the project folder); without the plan it falls back to detected image changes and stops if `scene_count` differs.
+Tell the user: the folder, the brief used, scenes reviewed, counts of editorial phrases / arrows / pop-ups / face boxes, scenes skipped, the validator result, and the path of `annotations.json` and the preview image. Remind them it is used with `polish.py ... --annotations annotations.json` and that every editorial in the video comes from this file. Scene numbers are the storyboard scene ids. Polish reads `synced_video_plan.json` for their exact times (the GitHub polish workflow passes it automatically, and also uses `annotations.json` when it sits in the project folder); without the plan it falls back to detected image changes and stops if `scene_count` differs.
