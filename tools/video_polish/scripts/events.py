@@ -41,7 +41,7 @@ def parse_num_words(toks):
 def fmt(v, kind):
     return str(v) if kind == 'year' else f'{v:,}'
 
-def extract(words, places_extra=(), exclude=(), min_gap=3.5, seed_file=None):
+def extract(words, places_extra=(), exclude=(), min_gap=3.5, seed_file=None, dedupe=True):
     toks = [(clean(w['word'] if isinstance(w, dict) else w[0]), (w['start'] if isinstance(w, dict) else w[1]), (w['end'] if isinstance(w, dict) else w[2])) for w in words]
     low = [plain(t[0]) for t in toks]
     raw = [(w['word'] if isinstance(w, dict) else w[0]).strip() for w in words]
@@ -122,7 +122,7 @@ def extract(words, places_extra=(), exclude=(), min_gap=3.5, seed_file=None):
     for e in ev:
         if e['kind'] == 'place':
             k = e['text'].lower()
-            if k in lastp and e['t0']-lastp[k] < 40: continue
+            if dedupe and k in lastp and e['t0']-lastp[k] < 40: continue
             lastp[k] = e['t0']
         if out:
             gap = e['t0']-out[-1]['t0']
@@ -328,6 +328,50 @@ def extract_name_groups(words, places_extra=(), exclude=()):
         if len(g) < 2: continue
         for q, k in enumerate(g):
             k = dict(k, list=True, score=7); k['show_until'] = (g[q+1]['t0']-0.02) if q+1 < len(g) else k['t1']+1.6; out.append(k)
+    return out
+
+
+def extract_coordinated(words, ents, exclude=()):
+    """'and' / 'or' lists of two or more numbers, or of places and names ('Bolivia and Peru', '4 or 5 hours', 'Chile, Peru and Bolivia'):
+    every item gets its own editorial, popping up as it is spoken. ents = extract() / extract_keys() results.
+    Items spoken close together stay up together; items spoken apart replace each other. Returns the list items (list=True)."""
+    raw = [w['word'].strip() for w in words]; low = [plain(clean(r)) for r in raw]; ex = {e.lower() for e in exclude}
+    def span(e):
+        i0 = next((k for k, w in enumerate(words) if abs(w['start']-e['t0']) < 0.021), None); i1 = next((k for k, w in enumerate(words) if abs(w['end']-e['t1']) < 0.021 and (i0 is None or k >= i0)), None)
+        return None if i0 is None or i1 is None else (i0, i1)
+    cls = lambda e: 'num' if e['kind'] == 'number' else 'name'
+    sp = [(e, span(e)) for e in ents if not any(x in e['text'].lower() for x in ex)]; sp = [(e, s) for e, s in sp if s]
+    # a phrase that already contains the whole coordination ('Bolivia and Peru') is replaced by its parts
+    parts = []
+    for e, s in sp:
+        if e['kind'] == 'key' and any(low[k] in ('and', 'or') for k in range(s[0], s[1]+1)):
+            grp = []
+            for k in list(range(s[0], s[1]+1))+[None]:
+                if k is None or low[k] in ('and', 'or') or (grp and raw[grp[-1]].endswith(',')):
+                    if grp: parts.append((dict(kind='key', text=' '.join(clean(raw[g]) for g in grp).strip(' .,'), t0=words[grp[0]]['start'], t1=words[grp[-1]]['end']), (grp[0], grp[-1])))
+                    grp = []
+                    if k is None or low[k] in ('and', 'or'): continue
+                grp.append(k)
+        else: parts.append((e, s))
+    sp = [(e, s) for e, s in parts if not any(low[k] in ('and', 'or') for k in range(s[0], s[1]+1))]
+    sp.sort(key=lambda p: (p[1][0], -p[1][1])); chains = []; cur = []
+    for e, s in sp:
+        if cur and s[0] > cur[-1][1][1]:
+            pe, ps = cur[-1]; between = range(ps[1]+1, s[0])
+            conn = any(low[k] in ('and', 'or', 'nor', 'plus') for k in between)
+            joined = cls(pe) == cls(e) and len(between) <= 2 and not any(raw[k].endswith(('.', '!', '?', ';', ':')) for k in range(ps[1], s[0]))                 and all(low[k] in ('and', 'or', 'nor', 'plus') or raw[k].endswith(',') for k in between) and (conn or raw[ps[1]].endswith(','))
+            if joined: cur.append((e, s)); continue
+        if cur and s[0] <= cur[-1][1][1]: continue          # overlaps the previous item
+        if len(cur) >= 2: chains.append(cur)
+        cur = [(e, s)]
+    if len(cur) >= 2: chains.append(cur)
+    out = []
+    for ch in chains:
+        items = [dict(e, list=True, score=7) for e, _ in ch]; end = items[-1]['t1']
+        for q, it in enumerate(items):
+            nxt = items[q+1]['t0'] if q+1 < len(items) else None
+            it['show_until'] = (nxt-0.02) if nxt is not None and nxt-it['t0'] >= 1.2 else end+1.6      # spoken apart: replaced by the next; spoken together: stay up together
+        out += items
     return out
 
 

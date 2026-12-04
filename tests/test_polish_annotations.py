@@ -81,3 +81,42 @@ def test_validator_checks_scene_ids_against_the_plan(tmp_path):
     (tmp_path / "plan.json").write_text(json.dumps(plan)); (tmp_path / "ann.json").write_text(json.dumps(ann))
     r = subprocess.run([sys.executable, str(SCRIPTS / "annotations.py"), "validate", str(tmp_path / "ann.json"), "--plan", str(tmp_path / "plan.json")], capture_output=True, text=True)
     assert r.returncode == 1 and "scene_003: not a scene in the plan" in r.stdout
+
+
+def _w(txt, t=0.0):
+    out = []
+    for x in txt.split():
+        out.append({"word": x, "start": round(t, 2), "end": round(t+0.3, 2)}); t += 0.35
+    return out
+
+
+def test_and_or_lists_give_every_item_its_own_editorial():
+    import events as EV
+    words = _w("The lake sits between Bolivia and Peru. It takes 4 or 5 hours by road.")
+    ents = EV.extract(words, [], [], 0.0, dedupe=False)+EV.extract_keys(words)
+    items = EV.extract_coordinated(words, ents)
+    assert [i["text"] for i in items] == ["Bolivia", "Peru", "4", "5 hours"]
+    bp = [i for i in items if i["text"] in ("Bolivia", "Peru")]
+    assert bp[0]["show_until"] == bp[1]["show_until"] > bp[1]["t1"]        # spoken together: both stay up
+
+
+def test_a_lone_item_is_not_a_list():
+    import events as EV
+    words = _w("The war began in Bolivia. Then peace came in 1904.")
+    assert EV.extract_coordinated(words, EV.extract(words, [], [], 0.0, dedupe=False)+EV.extract_keys(words)) == []
+
+
+def test_faces_only_mask_blocks_just_the_faces_and_captions():
+    import layout as LY
+    fr = np.random.RandomState(1).randint(0, 255, (432, 768, 3), np.uint8)       # busy noise: the old mask would block almost all of it
+    m = LY.importance(fr, faces_only=True, boxes=[(0.4, 0.1, 0.6, 0.4)])
+    hh, ww = m.shape
+    assert m[int(hh*0.2), int(ww*0.5)] and not m[int(hh*0.5), int(ww*0.1)] and m[hh-2, 5]
+    assert 0.05 < m.mean() < 0.4
+
+
+def test_validator_accepts_faces_and_rejects_bad_boxes():
+    d = good(); d["scenes"]["scene_002"]["faces"] = [[0.1, 0.1, 0.3, 0.4]]; d["scenes"]["scene_003"] = {"faces": []}
+    assert AN.validate(d)[0] == []
+    d["scenes"]["scene_002"]["faces"] = [[0.5, 0.1, 0.3, 0.4]]
+    assert any("faces" in e for e in AN.validate(d)[0])

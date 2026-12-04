@@ -1,14 +1,14 @@
 """annotations.json: per-scene editorials, arrows and pop-ups decided by a reviewer (Claude Code) from the finished images.
 
     {"version": 1, "scene_count": 120,
-     "scenes": {"scene_012": {"items": [
-        {"type": "editorial", "text": "Julius Caesar?", "phrase": "Julius Caesar", "zone": "top-right"},
+     "scenes": {"scene_012": {"faces": [[0.55, 0.10, 0.70, 0.34]], "items": [
         {"type": "arrow", "phrase": "the harbour", "target": [0.62, 0.48], "from": "left", "note": "lighthouse on the cliff"},
         {"type": "popup", "phrase": "brass key", "region": [0.14, 0.52, 0.30, 0.66], "note": "key in the hand"}]}}}
 
 Positions are fractions of the image (0..1). `phrase` is the spoken words that trigger the item (matched in that scene's
-narration timestamps). An editorial's `text` must be real words from the scene narration (it may add punctuation and
-capitalisation); numbers may be written as digits. A scene may hold an editorial plus ONE arrow or pop-up, never both.
+narration timestamps). `faces` lists the face boxes in the scene: polish may put editorials anywhere in that scene except on them
+(a scene with no faces gets `"faces": []`). A scene holds at most ONE arrow or pop-up. Editorials are NOT written by the review any more:
+polish adds them while it runs (the old `editorial` item type is still accepted).
 
 CLI:  python annotations.py validate annotations.json --brief brief.txt        (or --storyboard storyboard.json)
 """
@@ -47,8 +47,10 @@ def validate(data, narrations=None):
     for sid, ent in sc.items():
         if not re.fullmatch(r'scene_\d{3}', sid): errs.append(f'{sid}: scene id must look like scene_012'); continue
         if narrations is not None and sid not in narrations: errs.append(f'{sid}: not in the storyboard'); continue
-        items = ent.get('items') if isinstance(ent, dict) else None
+        items = ent.get('items', []) if isinstance(ent, dict) else None
         if not isinstance(items, list): errs.append(f'{sid}: items must be a list'); continue
+        fc = ent.get('faces', [])
+        if not isinstance(fc, list) or not all(_box(b) for b in fc): errs.append(f'{sid}: faces must be a list of [left, top, right, bottom] boxes between 0 and 1')
         nar = toks(narrations.get(sid, '')) if narrations is not None else None
         types = [i.get('type') for i in items if isinstance(i, dict)]
         if 'arrow' in types and 'popup' in types: errs.append(f'{sid}: a scene may have an arrow or a pop-up, not both')
@@ -61,6 +63,7 @@ def validate(data, narrations=None):
             if not isinstance(ph, str) or not toks(ph): errs.append(f'{w}: phrase is required (the spoken words that trigger it)')
             elif nar is not None and not _contains(nar, toks(ph)): errs.append(f'{w}: phrase "{ph}" is not in the scene narration')
             if t == 'editorial':
+                warns.append(f'{w}: editorials are added automatically when the video is polished; remove this one unless you really need this exact text')
                 tx = it.get('text')
                 if not isinstance(tx, str) or not tx.strip(): errs.append(f'{w}: text is required'); continue
                 if len(tx) > 48: errs.append(f'{w}: text is too long (max 48 characters)')
@@ -82,6 +85,7 @@ def validate(data, narrations=None):
     return errs, warns
 
 
+def _box(b): return isinstance(b, list) and len(b) == 4 and all(isinstance(v, (int, float)) and 0 <= v <= 1 for v in b) and b[0] < b[2] and b[1] < b[3]
 def _pt(p): return isinstance(p, list) and len(p) == 2 and all(isinstance(v, (int, float)) and 0 <= v <= 1 for v in p)
 
 

@@ -11,10 +11,21 @@ def _cascades():
             print('note: OpenCV cascades unavailable; relying on the visual-importance mask for faces')
     return _casc
 
-def importance(frame, work_w=320, caption_frac=0.23):
+def importance(frame, work_w=320, caption_frac=0.23, faces_only=False, boxes=()):
     """frame: BGR uint8 -> bool mask at work res (True = do not cover). Sets importance.busy for full-bleed illustrated/photographic frames
     (little flat background): there the mask is texture-based so text can sit on calm areas (sea, sky, sand, table) but never on detail."""
-    h, w = frame.shape[:2]; ww = work_w; hh = int(round(h*ww/w)); sm = cv2.resize(frame, (ww, hh), interpolation=cv2.INTER_AREA)
+    h, w = frame.shape[:2]; ww = work_w; hh = int(round(h*ww/w))
+    if faces_only:      # text may sit anywhere except on a face: reviewed face boxes (fractions of the frame) + detected faces + the caption band
+        m = np.zeros((hh, ww), bool); importance.busy = False
+        for (l, t, r, b) in boxes: m[max(0, int(t*hh)):min(hh, int(np.ceil(b*hh))), max(0, int(l*ww)):min(ww, int(np.ceil(r*ww)))] = True
+        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY); sc = ww/w
+        for c in _cascades():
+            try:
+                for (x, y, fw, fh) in c.detectMultiScale(gray, 1.15, 5, minSize=(int(w*0.04), int(w*0.04))):
+                    p = int(fw*0.2); m[max(0, int((y-p)*sc)):min(hh, int((y+fh+p)*sc)), max(0, int((x-p)*sc)):min(ww, int((x+fw+p)*sc))] = True
+            except Exception: pass
+        m[int(hh*(1-caption_frac)):, :] = True; return m
+    sm = cv2.resize(frame, (ww, hh), interpolation=cv2.INTER_AREA)
     g = cv2.GaussianBlur(cv2.cvtColor(sm, cv2.COLOR_BGR2GRAY), (0, 0), 1.2); ed = (cv2.Canny(g, 28, 90) > 0).astype(np.float32)
     dens = cv2.boxFilter(ed, -1, (max(5, ww//12), max(5, ww//12)))
     flat = float((dens < 0.03).mean()); importance.busy = flat < 0.45
@@ -38,7 +49,7 @@ def importance(frame, work_w=320, caption_frac=0.23):
     m[int(hh*(1-caption_frac)):, :] = True   # caption band / subtitle zone
     return m
 
-def window_mask(frames, **kw):
+def window_mask(frames, **kw):      # kw: faces_only=True, boxes=[(l,t,r,b)...] fractions
     ms = []; busy = 0
     for f in frames: ms.append(importance(f, **kw)); busy += bool(importance.busy)
     window_mask.busy = busy > len(frames)/2

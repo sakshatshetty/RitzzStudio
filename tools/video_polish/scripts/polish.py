@@ -65,7 +65,7 @@ else:
     cuts = [float(m)+start for m in re.findall(r'pts_time:([\d.]+)', r.stdout+r.stderr)]; (json.dump(cuts, open(cf, 'w')) if not a.start and not a.duration else None)   # only cache cuts from a full-video run
 print(f'scenes: {len(cuts)+1} (image changes: {len(cuts)})' + (' [from the plan]' if plan_scenes else ' [detected]'))
 # ---------- 1d. annotations (editorials / arrows / pop-ups decided by the image review) ----------
-file_ev = []; ann_over = []; ann_skipped = []; emode = 'auto'
+file_ev = []; ann_over = []; ann_skipped = []; emode = 'auto'; face_scenes = []   # face_scenes: (t0, t1, [face boxes]) for scenes whose faces the review listed
 if a.annotations:
     ann = AN.load(a.annotations); emode = a.editorials or 'merge'; scn_all = EV.scene_bounds(cuts, start, start+dur)
     if plan_scenes and ann.get('scene_count') not in (None, len(plan_scenes)):
@@ -73,6 +73,7 @@ if a.annotations:
     if not plan_scenes and ann.get('scene_count') is not None and not a.start and not a.scene_offset and ann['scene_count'] != len(scn_all):
         sys.exit(f"annotations expect {ann['scene_count']} scenes but the video has {len(scn_all)} (image changes detected: {len(cuts)}). Fix scene_count or the cuts before polishing.")
     for sid, ent in sorted(ann['scenes'].items()):
+        faces_ = ent.get('faces')
         if plan_scenes:
             if sid not in plan_scenes: ann_skipped.append((sid, 'scene', '', 'scene id is not in the plan')); continue
             q0, q1 = plan_scenes[sid]
@@ -82,10 +83,11 @@ if a.annotations:
             k = int(sid.split('_')[1])-1-a.scene_offset
             if not 0 <= k < len(scn_all): continue
             q0, q1 = scn_all[k]
+        if faces_ is not None: face_scenes.append((q0, q1, faces_))
         for it in ent.get('items', []):
             m_ = AN.find_phrase(words, it['phrase'], q0, q1)
             if not m_: ann_skipped.append((sid, it['type'], it['phrase'], 'phrase not heard in this scene')); continue
-            if it['type'] == 'editorial':
+            if it['type'] == 'editorial':      # older files: editorials are normally added automatically by polish
                 if emode != 'auto': file_ev.append(dict(kind=it.get('kind', 'key'), text=it['text'], t0=m_[0], t1=m_[1], score=11, zone=it.get('zone'), sid=sid))
             else: ann_over.append(dict(it, t0=m_[0], t1=m_[1], q0=q0, q1=q1, sid=sid))
     print(f'annotations: {len(file_ev)} editorials, {len(ann_over)} arrows/pop-ups resolved; {len(ann_skipped)} items skipped (phrase not heard)')
@@ -100,12 +102,16 @@ elif not a.no_editorial:
     evs = [e for e in EV.extract(words, extra, exl, a.min_gap) if start <= e['t0'] <= start+dur]
     for e in evs: e['score'] = 10 if e['kind'] == 'number' else 8
     if not a.no_lists:
-        lst = [l for l in EV.extract_lists(words, exl)+EV.extract_name_groups(words, extra, exl) if start <= l['t0'] <= start+dur and not any(abs(l['t0']-e['t0']) < 0.5 for e in evs)]
-        evs = sorted(evs+lst, key=lambda e: e['t0']); print(f'list items: {len(lst)}')
+        coord = [c for c in EV.extract_coordinated(words, EV.extract(words, extra, exl, 0.0, dedupe=False)+EV.extract_keys(words, extra, exl), exl) if start <= c['t0'] <= start+dur]
+        hit = lambda c: any(c['t0'] < k['t1']+0.3 and c['t1'] > k['t0']-0.3 for k in coord)       # an and/or list item replaces whatever else landed on the same words
+        evs = [e for e in evs if not hit(e)]
+        lst = [l for l in EV.extract_lists(words, exl)+EV.extract_name_groups(words, extra, exl) if start <= l['t0'] <= start+dur and not hit(l) and not any(abs(l['t0']-e['t0']) < 0.5 for e in evs)]
+        evs = sorted(evs+lst+coord, key=lambda e: e['t0']); print(f'list items: {len(lst)+len(coord)} ({len(coord)} from and/or lists)')
     kwl = [l.strip() for l in open(a.keywords, encoding='utf8') if l.strip()] if a.keywords else []
     pool = [] if a.no_key else EV.extract_keys(words, extra, exl, kwl)
     for c in pool: c['score'] = 6
     if not a.no_key: pool += [c for c in EV.extract_important(words, extra, exl) if start <= c['t0'] <= start+dur]
+    if not a.no_lists: pool = [c for c in pool if not hit(c)]
     EV.punctuate(evs, words); EV.punctuate(pool, words)
     if a.annotations and emode != 'auto':
         near = lambda c: any(abs(c['t0']-f['t0']) < 1.2 or c['text'].lower() == f['text'].lower().rstrip('?!.') for f in file_ev)
@@ -116,14 +122,15 @@ elif not a.no_editorial:
     def try_place(e):
         """place one editorial inside its own scene (never crossing an image change); returns a record or None."""
         k = int(np.searchsorted(cut_arr, e['t0']+0.05)); scene_end = float(cut_arr[k]) if k < len(cut_arr) else start+dur
-        scene_end = min(scene_end, start+dur); t0 = max(start, e['t0']-0.1); t1 = min(scene_end-0.08, max(e['t1']+1.4, t0+2.2), t0+4.0) if 'show_until' not in e else min(scene_end-0.08, max(e['show_until'], t0+0.8))
+        scene_end = min(scene_end, start+dur); t0 = max(start, e['t0']-0.03); t1 = min(scene_end-0.08, max(e['t1']+1.4, t0+2.2), t0+4.0) if 'show_until' not in e else min(scene_end-0.08, max(e['show_until'], t0+0.8))
         if t1-t0 < (0.7 if 'show_until' in e else 0.9): return None
         frames = []
         for tt in np.linspace(t0, max(t0, t1-0.05), 4):
             cap.set(cv2.CAP_PROP_POS_MSEC, tt*1000); ok, fr = cap.read()
             if ok: frames.append(fr)
         if not frames: return None
-        mask = LY.window_mask(frames); avoid = [bx for (u0, u1, bx, _r) in used if u0 < t1 and u1 > t0+0.4]; priority = e.get('score', 0) >= 5
+        fs = next((f_ for (q0_, q1_, f_) in face_scenes if q0_-0.05 <= e['t0'] < q1_), None)      # the review listed this scene's faces: text may go anywhere else
+        mask = LY.window_mask(frames, faces_only=True, boxes=fs) if fs is not None else LY.window_mask(frames); avoid = [bx for (u0, u1, bx, _r) in used if u0 < t1 and u1 > t0+0.4]; priority = e.get('score', 0) >= 5
         for tol in ((0.012, 0.03, 0.06) if priority else (0.012, 0.03)):
             pos = None
             for sc, wrap in ((1.0, False), (0.86, False), (0.86, True), (0.74, False), (0.74, True), (0.63, True), (0.54, True), (0.46, True)):
