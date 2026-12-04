@@ -9,17 +9,33 @@ SKIP = set('first second third fourth fifth last next final only about there the
 BADSUF = ('ly', 'ed', 'ing', 'ous', 'ive', 'ful', 'less', 'ness', 'tion', 'sion', 'ment', 'ity', 'ism', 'ize', 'ise')
 
 
-def candidates(words, t_lo, t_hi):
-    """words: [{word,start,end}] -> [(t0, t1, word)] concrete-noun cues: a content word right after a determiner (the/a/his...),
-    or a lowercase content word the narrator keeps coming back to (>= 2 mentions)."""
-    out = []; raw = [w['word'].strip() for w in words]; clean = [re.sub(r'[^A-Za-z]', '', r_) for r_ in raw]
-    from collections import Counter
-    freq = Counter(c.lower() for c in clean if len(c) >= 6 and c.islower() and c not in SKIP and not c.endswith(BADSUF))
-    for i in range(len(words)):
-        w = clean[i]; p = clean[i-1].lower() if i else ''
-        if len(w) < 5 or not w.islower() or w in SKIP or w.endswith(BADSUF) or not (t_lo <= words[i]['start'] <= t_hi): continue
-        if i and raw[i-1].endswith(('.', '!', '?')) and p in DET: continue
-        if p in DET or freq.get(w, 0) >= 2: out.append((words[i]['start'], words[i]['end'], w))
+_OBJ = None
+def _objects(extra=()):
+    global _OBJ
+    if _OBJ is None:
+        import os
+        f = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'data', 'object_nouns.txt')
+        _OBJ = {l.strip().lower() for l in open(f, encoding='utf8') if l.strip()} if os.path.exists(f) else set()
+    return _OBJ | {e.lower() for e in extra}
+
+
+def _stem(w):
+    w = w.lower()
+    for suf, rep in (('ies', 'y'), ('ves', 'f'), ('ses', 's'), ('es', ''), ('s', '')):
+        if w.endswith(suf) and len(w) > len(suf)+2: return w[:-len(suf)]+rep
+    return w
+
+
+def candidates(words, t_lo, t_hi, extra=()):
+    """words: [{word,start,end}] -> [(t0, t1, word)]: moments where a concrete object is named (word from data/object_nouns.txt, singular or plural,
+    plus any --objects words). Adjectives, abstractions and names never trigger."""
+    obj = _objects(extra); objs = obj | {_stem(o) for o in obj}; out = []
+    for w in words:
+        c = re.sub(r'[^A-Za-z]', '', w['word'])
+        if len(c) < 3 or not (t_lo <= w['start'] <= t_hi): continue
+        if c.lower() in objs or _stem(c) in objs:
+            
+            out.append((w['start'], w['end'], c.lower()))
     return out
 
 
@@ -36,26 +52,7 @@ def find_object(frame, work_w=640, caption_frac=0.23):
     lab = cv2.cvtColor(cv2.GaussianBlur(sm, (0, 0), 1.0), cv2.COLOR_BGR2LAB).astype(np.float32)
     bg = _background(lab); de = np.linalg.norm(lab-bg, axis=2); bgfrac = float((de < 9).mean())
     usable = np.ones((hh, ww), bool); usable[int(hh*(1-caption_frac)):, :] = False
-    if bgfrac >= 0.22:                      # flat illustration: the object is whatever is not background colour
-        m = ((de > 13) & usable).astype(np.uint8)
-        m = cv2.morphologyEx(m, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
-        k = max(5, ww//70); m = cv2.morphologyEx(m, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k)))
-        ff = (1-m).astype(np.uint8); fm = np.zeros((hh+2, ww+2), np.uint8); cv2.floodFill(ff, fm, (0, 0), 2)
-        m = (m | (ff == 1)).astype(np.uint8)                       # fill holes (enclosed background inside the object)
-        n, lbl, stats, cen = cv2.connectedComponentsWithStats(m, connectivity=8); best = None
-        for c in range(1, n):
-            x, y, w, h, area = stats[c]; fr = area/float(ww*hh)
-            if not (0.012 <= fr <= 0.22) or w > ww*0.6 or h > hh*0.6: continue
-            cx, cy = cen[c]; central = 1-min(1, math.hypot((cx/ww-0.5)*1.2, (cy/hh-0.45)))
-            sol = area/float(max(1, w*h)); score = fr*(0.4+central)*(0.5+sol)
-            if best is None or score > best[0]: best = (score, c, x, y, w, h)
-        if best:
-            _, c, x, y, w, h = best; pad = 3
-            x0 = max(0, x-pad); y0 = max(0, y-pad); x1 = min(ww, x+w+pad); y1 = min(hh, y+h+pad)
-            fx0, fy0, fx1, fy1 = int(x0*sc), int(y0*sc), int(x1*sc), int(y1*sc)
-            mk = cv2.resize(((lbl == c)[y0:y1, x0:x1]).astype(np.uint8)*255, (fx1-fx0, fy1-fy0), interpolation=cv2.INTER_LINEAR)
-            return 'cut', mk > 127, (fx0, fy0, fx1-fx0, fy1-fy0)
-    # busy / photographic / nothing separable: spotlight the most salient blob (colour/contrast that stands out from its surroundings)
+    # spotlight the most salient blob (colour/contrast that stands out from its surroundings)
     big = cv2.GaussianBlur(lab, (0, 0), ww*0.18); sal = np.linalg.norm(lab-big, axis=2); sal[~usable] = 0
     m = (sal > max(10.0, float(np.percentile(sal[usable], 82)))).astype(np.uint8)
     k = max(7, ww//45); m = cv2.morphologyEx(m, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k)))

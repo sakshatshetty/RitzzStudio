@@ -13,7 +13,7 @@ ap.add_argument('--places'); ap.add_argument('--exclude', default=''); ap.add_ar
 ap.add_argument('--no-grade', action='store_true'); ap.add_argument('--analyze-only', action='store_true'); ap.add_argument('--start', type=float, default=0); ap.add_argument('--duration', type=float)
 ap.add_argument('--words'); ap.add_argument('--strength', type=float, default=1.0); ap.add_argument('--font'); ap.add_argument('--workdir'); ap.add_argument('--min-gap', type=float, default=1.2)
 ap.add_argument('--font-frac', type=float, default=0.16, help='editorial font height as a fraction of video height'); ap.add_argument('--key-gap', type=float, default=8.0, help='min seconds between an other-information editorial and any other editorial'); ap.add_argument('--no-key', action='store_true', help='numbers and places only'); ap.add_argument('--keywords', help='file with extra key phrases (one per line) that deserve a callout'); ap.add_argument('--no-clicks', action='store_true', help='no click sound on image changes'); ap.add_argument('--click-prob', type=float, default=0.3, help='chance that an image change gets a click (random subset)'); ap.add_argument('--grain', type=float, default=0.5, help='film grain amount 0..1 (0 = off)'); ap.add_argument('--crf', type=int, default=20); ap.add_argument('--max-mbps', type=float, help='video bitrate ceiling (default scales with resolution: 8 Mbps at 1080p)'); ap.add_argument('--subtitles', default='off', choices=['off', 'auto', 'on'], help='burn in English subtitles (auto = skip if captions are already burned in)'); ap.add_argument('--sub-font'); ap.add_argument('--srt-only', action='store_true', help='write the .srt but do not burn subtitles'); ap.add_argument('--fix', default='', help='misheard words: "Humpy=Hampi,Talikot=Talikota"'); ap.add_argument('--events', help='use/edit an existing events.json (skip detection and placement)')
-ap.add_argument('--click-every', default='3,4', help='mouse click on every Nth image change, N random in this range'); ap.add_argument('--scene-every', default='3', help='no run of this many consecutive scenes may be without an editorial'); ap.add_argument('--editorial-style', default='v1', choices=['v1', 'v2', 'v3', 'v4'], help='v1 handwritten+underline, v2 highlighter marker, v3 sticker pop, v4 label tape'); ap.add_argument('--subtitle-style', default='v1', choices=['v1', 'v2', 'v3', 'v4'], help='v1 classic, v2 karaoke (spoken word in yellow), v3 pop (3 words, caps), v4 cinematic (gold serif, words fade in)'); ap.add_argument('--target-mbps', type=float, default=0.0, help='encode at this average video bitrate (Mbps at 1080p, scaled by resolution) instead of CRF; use 10 when the file goes to the upload workflow (needs 8-12 Mbps)'); ap.add_argument('--no-lists', action='store_true', help='do not add one editorial per list item'); ap.add_argument('--popups', default='off', choices=['off', 'auto'], help='auto = pop-up stills (the main object of the scene, cut out as a sticker or a spotlight zoom) when the narrator names a thing, only in scenes without an editorial'); ap.add_argument('--popup-every', type=float, default=9.0, help='min seconds between pop-ups'); ap.add_argument('--popup-secs', type=float, default=2.4, help='how long a pop-up stays')
+ap.add_argument('--click-every', default='3,4', help='mouse click on every Nth image change, N random in this range'); ap.add_argument('--scene-every', default='3', help='no run of this many consecutive scenes may be without an editorial'); ap.add_argument('--editorial-style', default='v1', choices=['v1', 'v2', 'v3', 'v4'], help='v1 handwritten+underline, v2 highlighter marker, v3 sticker pop, v4 label tape'); ap.add_argument('--subtitle-style', default='v1', choices=['v1', 'v2', 'v3', 'v4'], help='v1 classic, v2 karaoke (spoken word in yellow), v3 pop (3 words, caps), v4 cinematic (gold serif, words fade in)'); ap.add_argument('--target-mbps', type=float, default=0.0, help='encode at this average video bitrate (Mbps at 1080p, scaled by resolution) instead of CRF; use 10 when the file goes to the upload workflow (needs 8-12 Mbps)'); ap.add_argument('--no-lists', action='store_true', help='do not add one editorial per list item'); ap.add_argument('--popups', default='off', choices=['off', 'auto'], help='auto = pop-up stills (the main object of the scene, cut out as a sticker or a spotlight zoom) when the narrator names a thing, only in scenes without an editorial'); ap.add_argument('--objects', help='file with extra object words (one per line) that trigger a pop-up'); ap.add_argument('--popup-every', type=float, default=9.0, help='min seconds between pop-ups'); ap.add_argument('--popup-secs', type=float, default=2.4, help='how long a pop-up stays')
 a = ap.parse_args()
 work = a.workdir or os.path.splitext(a.out)[0]+'_work'; os.makedirs(work, exist_ok=True)
 def sh(cmd): return subprocess.run(cmd, check=True, capture_output=True, text=True)
@@ -136,7 +136,7 @@ popups = []
 if a.popups != 'off':
     if a.events and os.path.exists(a.events): popups = json.load(open(a.events)).get('popups', [])
     else:
-        scn = EV.scene_bounds(cuts, start, start+dur); cl = PU.candidates(words, start, start+dur); last = -1e9; pskip = []
+        scn = EV.scene_bounds(cuts, start, start+dur); oxt = [l.strip() for l in open(a.objects, encoding='utf8') if l.strip()] if a.objects else []; cl = PU.candidates(words, start, start+dur, oxt); last = -1e9; pskip = []
         for (q0, q1) in scn:
             if q1-q0 < 3.2 or any(p['t0'] < q1 and p['t1'] > q0 for p in placed): continue
             c = next((c for c in cl if q0+0.4 <= c[0] <= q1-1.6), None)
@@ -148,7 +148,7 @@ if a.popups != 'off':
             obj = PU.find_object(fr0)
             if not obj: pskip.append((round(t0, 1), c[2], 'no separable object')); continue
             kind, mk, box = obj
-            if min(H*0.34/box[3], W*0.40/box[2]) < 1.5: pskip.append((round(t0, 1), c[2], 'object already large on screen')); continue   # a pop-up only helps when it enlarges something small
+            if min(H*0.34/box[3], W*0.40/box[2]) < 1.3: pskip.append((round(t0, 1), c[2], 'object already large on screen')); continue   # a pop-up only helps when it enlarges something small
             pu = PU.Popup(fr0, kind, mk, box); frames = []
             for tt in np.linspace(t0, max(t0, t1-0.05), 4):
                 cap.set(cv2.CAP_PROP_POS_MSEC, tt*1000); ok, fr = cap.read()
@@ -160,7 +160,7 @@ if a.popups != 'off':
             if not pos: pskip.append((round(t0, 1), c[2], 'no safe space')); continue
             px_, py_, _ = pos; popups.append(dict(kind='popup', text=c[2].upper(), shape=kind, t0=round(t0, 2), t1=round(t1, 2), src_t=round(t0+0.3, 2), box=[int(v) for v in box], cx=int(px_-(pu.w-bw)//2), cy=int(py_-(pu.h-bh)//2), angle=round(random.Random(hash(c[2]) & 0xffff).uniform(-3, 3), 2)))
             last = t0
-        print(f'pop-ups: {len(popups)} ({sum(p["shape"] == "cut" for p in popups)} cut-out, {sum(p["shape"] == "zoom" for p in popups)} spotlight); skipped: {len(pskip)}')
+        print(f'pop-ups: {len(popups)} (spotlight zoom); skipped: {len(pskip)}')
         for p in popups: print(f"  {p['t0']:7.1f}s  popup {p['shape']:4s} {p['text']}")
         for t_, w_, why in pskip[:20]: print(f"  SKIPPED popup {t_}s {w_}: {why}")
         if os.path.exists(ef) and not a.events:
@@ -178,8 +178,7 @@ pops = []
 for p in popups:
     cap.set(cv2.CAP_PROP_POS_MSEC, p['src_t']*1000); ok, fr0 = cap.read()
     if not ok: continue
-    kind, mk, box = PU.find_object(fr0) or (None, None, None)
-    if kind: pops.append((PU.Popup(fr0, kind, mk, tuple(p['box']), angle=p.get('angle', 2.5)) if kind == p['shape'] else PU.Popup(fr0, p['shape'], mk, tuple(p['box']), angle=p.get('angle', 2.5)), p))
+    pops.append((PU.Popup(fr0, 'zoom', None, tuple(p['box']), angle=p.get('angle', 2.5)), p))
 cmd = ['ffmpeg', '-y', '-v', 'error', '-f', 'rawvideo', '-pix_fmt', 'bgr24', '-s', f'{W}x{H}', '-r', f'{fps}', '-i', '-']
 gp = os.path.join(work, 'gradient.png'); fg = None
 if not a.no_grade:

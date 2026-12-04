@@ -48,7 +48,7 @@ python scripts/polish.py in.mp4 out.mp4 [options]
 --no-lists                    do not add one editorial per list item
 --grain 0.5 --crf 20 --max-mbps 8   grain amount, quality, bitrate ceiling
 --target-mbps 10              encode at ~10 Mbps average (1080p) instead of CRF; required for files that go to the private upload workflow (it only accepts 8-12 Mbps)
---popups auto                 pop-up stills: when the narrator names a thing ("the lighthouse"), the small main object of that scene pops out as a cut-out sticker (flat art) or a framed spotlight zoom (busy art). No new images. Only in scenes without an editorial, at most one per --popup-every (9) s, lasting --popup-secs (2.4) s; skipped when the object is already large on screen (< 1.5x enlargement). Default off
+--popups auto                 pop-up stills: when the narrator names a concrete object (word list in `data/object_nouns.txt`, extend with `--objects file`), a framed spotlight zoom of the most eye-catching spot in that scene pops in (no new images). Only in scenes without an editorial, at most one per --popup-every (9) s, --popup-secs (2.4) s long; skipped when the object is already large on screen. Default off
 --min-gap 1.2                 minimum seconds between numbers/places
 --strength 1.0                gradient overlay strength
 --font path.ttf               handwritten TTF for style v1 (defaults: Ink Free, Segoe Print, Lucida Handwriting, Noteworthy, then the bundled Caveat)

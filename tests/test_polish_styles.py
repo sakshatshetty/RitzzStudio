@@ -92,18 +92,17 @@ def test_word_styles_reveal_more_words_over_time():
     assert (late.max(axis=2) > 250).sum() > (early.max(axis=2) > 250).sum()   # more text (white/green glyphs) is on screen later
 
 
-def test_popup_candidates_need_a_noun_cue():
+def test_popup_triggers_only_on_concrete_objects():
     import popups as PU
-    words = _words("Then the lighthouse appeared and really quickly it vanished")
-    got = [c[2] for c in PU.candidates(words, 0, 60)]
-    assert got == ["lighthouse"]
+    words = _words("Then the lighthouse appeared and the unmistakable ships vanished quickly")
+    assert [c[2] for c in PU.candidates(words, 0, 60)] == ["lighthouse", "ships"]
 
 
-def test_popup_cuts_out_a_small_object_and_animates():
+def test_popup_spotlights_a_small_object_and_animates():
     import numpy as np, popups as PU
     fr = np.full((540, 960, 3), 235, np.uint8); fr[150:260, 600:700] = (40, 90, 200)
     kind, mask, box = PU.find_object(fr)
-    assert kind == "cut" and 90 <= box[2] <= 120
+    assert kind == "zoom" and box[2] >= 100
     pu = PU.Popup(fr, kind, mask, box)
-    rgb0, a0 = pu.render(0.02, 2.4); rgb1, a1 = pu.render(1.0, 2.4); rgb2, a2 = pu.render(2.39, 2.4)
+    _, a0 = pu.render(0.02, 2.4); _, a1 = pu.render(1.0, 2.4); _, a2 = pu.render(2.39, 2.4)
     assert a1.max() > 0.9 and a0.sum() < a1.sum() and a2.sum() < a1.sum()
