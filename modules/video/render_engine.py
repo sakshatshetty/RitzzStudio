@@ -43,7 +43,6 @@ class FFmpegVideoRenderer:
     AUDIO_LOUDNESS_RANGE_LU = 11.0
     AUDIO_TRUE_PEAK_CODEC_HEADROOM_DB = 1.0
     VIDEO_BITRATE_TOLERANCE = 0.20
-    ZOOMPAN_SUPERSAMPLE = 2
 
     # Approximate outline of the Gemini sparkle seen in the project's 16:9
     # images. A shaped mask avoids modifying the surrounding scene rectangle.
@@ -1004,6 +1003,32 @@ class FFmpegVideoRenderer:
                 filters.append(filter_expression)
                 continue
 
+            # Smooth zoom/pan. ffmpeg's zoompan rounds its crop window to whole
+            # pixels, so a slow 5% zoom moves in uneven 0/1 px steps and the
+            # picture looks like it is shaking. perspective (eval=frame, cubic)
+            # takes fractional source corners, so every frame moves by its exact
+            # share and the motion is even.
+            width_px = assembly_plan.width
+            height_px = assembly_plan.height
+            pos_x = (
+                f"({instruction.position_x_start:.6f}"
+                f"+({instruction.position_x_end:.6f}"
+                f"-{instruction.position_x_start:.6f})"
+                f"*{eased_progress_expression})"
+            )
+            pos_y = (
+                f"({instruction.position_y_start:.6f}"
+                f"+({instruction.position_y_end:.6f}"
+                f"-{instruction.position_y_start:.6f})"
+                f"*{eased_progress_expression})"
+            )
+            view_w = f"({width_px}/({zoom_expression}))"
+            view_h = f"({height_px}/({zoom_expression}))"
+            left = f"(({width_px}-{view_w})*{pos_x})"
+            top = f"(({height_px}-{view_h})*{pos_y})"
+            right = f"({left}+{view_w})"
+            bottom = f"({top}+{view_h})"
+
             filter_expression = (
                 f"{input_label}"
                 f"scale="
@@ -1018,18 +1043,13 @@ class FFmpegVideoRenderer:
                 f"{gemini_removal_filter}"
                 f"setsar=1,"
                 f"format=yuv444p,"
-                f"scale="
-                f"{assembly_plan.width * self.ZOOMPAN_SUPERSAMPLE}:"
-                f"{assembly_plan.height * self.ZOOMPAN_SUPERSAMPLE}:"
-                f"flags=lanczos,"
-                f"zoompan="
-                f"z='{zoom_expression}':"
-                f"x='{x_expression}':"
-                f"y='{y_expression}':"
-                f"d={frames}:"
-                f"s="
-                f"{assembly_plan.width}x"
-                f"{assembly_plan.height}:"
+                f"loop=loop=-1:size=1:start=0,"
+                f"perspective="
+                f"x0='{left}':y0='{top}':"
+                f"x1='{right}':y1='{top}':"
+                f"x2='{left}':y2='{bottom}':"
+                f"x3='{right}':y3='{bottom}':"
+                f"eval=frame:interpolation=cubic:sense=source,"
                 f"fps={assembly_plan.fps},"
                 f"trim=end_frame={frames},"
                 f"setpts=PTS-STARTPTS"
