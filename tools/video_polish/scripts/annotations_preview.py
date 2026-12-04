@@ -9,10 +9,11 @@ ap = argparse.ArgumentParser(); ap.add_argument('ann'); ap.add_argument('images'
 a = ap.parse_args(); data = AN.load(a.ann); tiles = []
 for sid, ent in sorted(data['scenes'].items()):
     items = ent.get('items', [])
-    if not items: continue
+    if not items and not ent.get('faces'): continue
     hits = [p for p in glob.glob(os.path.join(a.images, sid+'.*')) if p.lower().endswith(('.png', '.jpg', '.jpeg'))]
     if not hits: print('missing image for', sid); continue
     img = cv2.imread(hits[0]); s = a.width/img.shape[1]; img = cv2.resize(img, None, fx=s, fy=s); h, w = img.shape[:2]
+    for (fl, ft, fr_, fb) in ent.get('faces', []): cv2.rectangle(img, (int(fl*w), int(ft*h)), (int(fr_*w), int(fb*h)), (0, 200, 0), 2)     # green = keep text off
     for it in items:
         t = it['type']
         if t == 'arrow':
@@ -28,7 +29,7 @@ for sid, ent in sorted(data['scenes'].items()):
             zx, zy = AN.ZONES.get(it.get('zone'), (0.5, 0.18)); txt = it['text'].upper(); (tw, th), _ = cv2.getTextSize(txt, cv2.FONT_HERSHEY_SIMPLEX, 0.55, 2)
             x0 = int(min(max(4, zx*w-tw/2), w-tw-4)); y0 = int(zy*h)
             cv2.rectangle(img, (x0-4, y0-th-4), (x0+tw+4, y0+6), (30, 30, 30), -1); cv2.putText(img, txt, (x0, y0), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (255, 255, 255), 2, cv2.LINE_AA)
-    cap = np.full((26, w, 3), 245, np.uint8); labels = ', '.join(f"{i['type']}:{i['phrase']}" for i in items)[:70]
+    cap = np.full((26, w, 3), 245, np.uint8); labels = (", ".join(f"{i['type']}:{i['phrase']}" for i in items) or "faces only")[:70]
     cv2.putText(cap, f'{sid}  {labels}', (4, 18), cv2.FONT_HERSHEY_SIMPLEX, 0.42, (20, 20, 20), 1, cv2.LINE_AA); tiles.append(np.vstack([cap, img]))
 if not tiles: print('no annotated scenes'); sys.exit(0)
 hh = max(t.shape[0] for t in tiles); ww = tiles[0].shape[1]; rows = []

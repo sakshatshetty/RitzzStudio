@@ -13,7 +13,7 @@ ap.add_argument('--places'); ap.add_argument('--exclude', default=''); ap.add_ar
 ap.add_argument('--no-grade', action='store_true'); ap.add_argument('--analyze-only', action='store_true'); ap.add_argument('--start', type=float, default=0); ap.add_argument('--duration', type=float)
 ap.add_argument('--words'); ap.add_argument('--strength', type=float, default=1.0); ap.add_argument('--font'); ap.add_argument('--workdir'); ap.add_argument('--min-gap', type=float, default=1.2)
 ap.add_argument('--font-frac', type=float, default=0.16, help='editorial font height as a fraction of video height'); ap.add_argument('--key-gap', type=float, default=8.0, help='min seconds between an other-information editorial and any other editorial'); ap.add_argument('--no-key', action='store_true', help='numbers and places only'); ap.add_argument('--keywords', help='file with extra key phrases (one per line) that deserve a callout'); ap.add_argument('--no-clicks', action='store_true', help='no click sound on image changes'); ap.add_argument('--click-prob', type=float, default=0.3, help='chance that an image change gets a click (random subset)'); ap.add_argument('--grain', type=float, default=0.5, help='film grain amount 0..1 (0 = off)'); ap.add_argument('--crf', type=int, default=20); ap.add_argument('--max-mbps', type=float, help='video bitrate ceiling (default scales with resolution: 8 Mbps at 1080p)'); ap.add_argument('--subtitles', default='off', choices=['off', 'auto', 'on'], help='burn in English subtitles (auto = skip if captions are already burned in)'); ap.add_argument('--sub-font'); ap.add_argument('--srt-only', action='store_true', help='write the .srt but do not burn subtitles'); ap.add_argument('--fix', default='', help='misheard words: "Humpy=Hampi,Talikot=Talikota"'); ap.add_argument('--events', help='use/edit an existing events.json (skip detection and placement)')
-ap.add_argument('--click-every', default='3,4', help='mouse click on every Nth image change, N random in this range'); ap.add_argument('--scene-every', default='3', help='no run of this many consecutive scenes may be without an editorial'); ap.add_argument('--editorial-style', default='v1', choices=['v1', 'v2', 'v3', 'v4'], help='v1 handwritten+underline, v2 highlighter marker, v3 sticker pop, v4 label tape'); ap.add_argument('--subtitle-style', default='v1', choices=['v1', 'v2', 'v3', 'v4'], help='v1 classic, v2 karaoke (spoken word in yellow), v3 pop (3 words, caps), v4 cinematic (gold serif, words fade in)'); ap.add_argument('--target-mbps', type=float, default=0.0, help='encode at this average video bitrate (Mbps at 1080p, scaled by resolution) instead of CRF; use 10 when the file goes to the upload workflow (needs 8-12 Mbps)'); ap.add_argument('--no-lists', action='store_true', help='do not add one editorial per list item'); ap.add_argument('--annotations', help='annotations.json from the image review: per-scene editorials, arrows and pop-up zooms (see ANNOTATION_GUIDE.md)'); ap.add_argument('--editorials', choices=['auto', 'from-file', 'merge'], help='with --annotations: from-file = only the editorials in the file; merge (default) = those in the file first, then automatic ones for numbers/places it missed; auto = ignore the editorials in the file'); ap.add_argument('--scene-offset', type=int, default=0, help='number of scenes before the processed range (use with --start when testing a slice)'); ap.add_argument('--plan', help='synced_video_plan.json from the V2 project: exact scene start/duration, used for the image changes and for mapping annotations scene ids (no cut detection)'); ap.add_argument('--overlay-secs', type=float, default=2.4, help='how long an arrow / pop-up zoom stays')
+ap.add_argument('--click-every', default='3,4', help='mouse click on every Nth image change, N random in this range'); ap.add_argument('--scene-every', default='3', help='no run of this many consecutive scenes may be without an editorial'); ap.add_argument('--editorial-style', default='v1', choices=['v1', 'v2', 'v3', 'v4'], help='v1 handwritten+underline, v2 highlighter marker, v3 sticker pop, v4 label tape'); ap.add_argument('--subtitle-style', default='v1', choices=['v1', 'v2', 'v3', 'v4'], help='v1 classic, v2 karaoke (spoken word in yellow), v3 pop (3 words, caps), v4 cinematic (gold serif, words fade in)'); ap.add_argument('--target-mbps', type=float, default=0.0, help='encode at this average video bitrate (Mbps at 1080p, scaled by resolution) instead of CRF; use 10 when the file goes to the upload workflow (needs 8-12 Mbps)'); ap.add_argument('--no-lists', action='store_true', help='do not add one editorial per list item'); ap.add_argument('--annotations', help='annotations.json from the image review: per-scene editorials, arrows and pop-up zooms (see ANNOTATION_GUIDE.md)'); ap.add_argument('--editorials', choices=['auto', 'from-file', 'merge'], help='with --annotations: from-file = only the editorials in the file; merge (default) = those in the file first, then automatic ones for numbers/places it missed; auto = ignore the editorials in the file'); ap.add_argument('--scene-offset', type=int, default=0, help='number of scenes before the processed range (use with --start when testing a slice)'); ap.add_argument('--generic-lists', action='store_true', help='also treat any comma-separated run of phrases as a list (puppy video, wedding photo, beach trip); noisy on narration with long sentences'); ap.add_argument('--loose-keys', action='store_true', help='also use single capitalised words and recurring filler words as callouts and coverage fillers (noisy)'); ap.add_argument('--script', help='storyboard json (or text) with the real narration: misheard names and words are corrected from it, timestamps unchanged'); ap.add_argument('--plan', help='synced_video_plan.json from the V2 project: exact scene start/duration, used for the image changes and for mapping annotations scene ids (no cut detection)'); ap.add_argument('--overlay-secs', type=float, default=2.4, help='how long an arrow / pop-up zoom stays')
 a = ap.parse_args()
 work = a.workdir or os.path.splitext(a.out)[0]+'_work'; os.makedirs(work, exist_ok=True)
 def sh(cmd): return subprocess.run(cmd, check=True, capture_output=True, text=True)
@@ -42,6 +42,10 @@ while i < len(words)-1:    # speech recognisers sometimes split '1,100' into '1'
     if re.fullmatch(r'\d+', words[i]['word'].strip(' ,.')) and re.match(r'^,\d{3}', words[i+1]['word'].strip()):
         words[i]['word'] = words[i]['word'].strip()+words[i+1]['word'].strip(); words[i]['end'] = words[i+1]['end']; del words[i+1]
     else: i += 1
+proper = None
+if a.script and os.path.exists(a.script):
+    import scriptfix as SX
+    _sw = SX.script_words(a.script); words, nfix = SX.correct(words, _sw); proper = SX.proper_words(_sw); print(f'script: {nfix} misheard words corrected from {a.script}')
 words = [w for w in words if start-1 <= w['start'] <= start+dur+1]
 # ---------- 1b. subtitles ----------
 subs = None; srt_path = os.path.splitext(a.out)[0]+'.srt'
@@ -65,14 +69,15 @@ else:
     cuts = [float(m)+start for m in re.findall(r'pts_time:([\d.]+)', r.stdout+r.stderr)]; (json.dump(cuts, open(cf, 'w')) if not a.start and not a.duration else None)   # only cache cuts from a full-video run
 print(f'scenes: {len(cuts)+1} (image changes: {len(cuts)})' + (' [from the plan]' if plan_scenes else ' [detected]'))
 # ---------- 1d. annotations (editorials / arrows / pop-ups decided by the image review) ----------
-file_ev = []; ann_over = []; ann_skipped = []; emode = 'auto'
+file_ev = []; ann_over = []; ann_skipped = []; emode = 'auto'; face_scenes = []   # face_scenes: (t0, t1, [face boxes]) for scenes whose faces the review listed
 if a.annotations:
-    ann = AN.load(a.annotations); emode = a.editorials or 'merge'; scn_all = EV.scene_bounds(cuts, start, start+dur)
+    ann = AN.load(a.annotations); emode = a.editorials or 'auto'      # editorials written in an old annotations file are ignored unless asked for, so they can never double up with the automatic ones; scn_all = EV.scene_bounds(cuts, start, start+dur)
     if plan_scenes and ann.get('scene_count') not in (None, len(plan_scenes)):
         sys.exit(f"annotations expect {ann['scene_count']} scenes but the plan has {len(plan_scenes)}.")
     if not plan_scenes and ann.get('scene_count') is not None and not a.start and not a.scene_offset and ann['scene_count'] != len(scn_all):
         sys.exit(f"annotations expect {ann['scene_count']} scenes but the video has {len(scn_all)} (image changes detected: {len(cuts)}). Fix scene_count or the cuts before polishing.")
     for sid, ent in sorted(ann['scenes'].items()):
+        faces_ = ent.get('faces')
         if plan_scenes:
             if sid not in plan_scenes: ann_skipped.append((sid, 'scene', '', 'scene id is not in the plan')); continue
             q0, q1 = plan_scenes[sid]
@@ -82,10 +87,11 @@ if a.annotations:
             k = int(sid.split('_')[1])-1-a.scene_offset
             if not 0 <= k < len(scn_all): continue
             q0, q1 = scn_all[k]
+        if faces_ is not None: face_scenes.append((q0, q1, faces_))
         for it in ent.get('items', []):
             m_ = AN.find_phrase(words, it['phrase'], q0, q1)
             if not m_: ann_skipped.append((sid, it['type'], it['phrase'], 'phrase not heard in this scene')); continue
-            if it['type'] == 'editorial':
+            if it['type'] == 'editorial':      # older files: editorials are normally added automatically by polish
                 if emode != 'auto': file_ev.append(dict(kind=it.get('kind', 'key'), text=it['text'], t0=m_[0], t1=m_[1], score=11, zone=it.get('zone'), sid=sid))
             else: ann_over.append(dict(it, t0=m_[0], t1=m_[1], q0=q0, q1=q1, sid=sid))
     print(f'annotations: {len(file_ev)} editorials, {len(ann_over)} arrows/pop-ups resolved; {len(ann_skipped)} items skipped (phrase not heard)')
@@ -97,15 +103,29 @@ def mk_editorial(rec, i=0, wrap=None):
 if a.events: placed = json.load(open(a.events))['placed']
 elif not a.no_editorial:
     extra = [l.strip() for l in open(a.places, encoding='utf8')] if a.places else []; exl = [x.strip() for x in a.exclude.split(',') if x.strip()]
-    evs = [e for e in EV.extract(words, extra, exl, a.min_gap) if start <= e['t0'] <= start+dur]
+    def keep(e):      # a place/name must be a real proper noun: seen capitalised mid-sentence in the script (when we have it), and never a lone generic word like 'Sea' or 'River'
+        if e['kind'] not in ('place', 'key'): return True
+        ws = [EV.plain(x) for x in re.split(r"[\s]+", re.sub(r"'s", '', e['text'])) if EV.plain(x)]
+        if len(ws) == 1 and (ws[0] in EV.FEATURE or ws[0] in EV.AFTER or ws[0].endswith(('ian', 'ean', 'ese', 'ish', 'ans'))): return False      # lone generic word or a demonym (Chilean, British)
+        return proper is None or all(x in proper or x in ('and', 'or', 'of', 'the', 'de', 'del', 'la', 'los', 'las') for x in ws)
+    evs = [e for e in EV.merge_dates(words, EV.extract(words, extra, exl, a.min_gap)) if start <= e['t0'] <= start+dur and keep(e)]
     for e in evs: e['score'] = 10 if e['kind'] == 'number' else 8
     if not a.no_lists:
-        lst = [l for l in EV.extract_lists(words, exl)+EV.extract_name_groups(words, extra, exl) if start <= l['t0'] <= start+dur and not any(abs(l['t0']-e['t0']) < 0.5 for e in evs)]
-        evs = sorted(evs+lst, key=lambda e: e['t0']); print(f'list items: {len(lst)}')
+        coord = [c for c in EV.extract_coordinated(words, EV.merge_dates(words, EV.extract(words, extra, exl, 0.0, dedupe=False))+EV.extract_keys(words, extra, exl), exl) if start <= c['t0'] <= start+dur and keep(c)]
+        hit = lambda c: any(c['t0'] < k['t1']+0.3 and c['t1'] > k['t0']-0.3 for k in coord)       # an and/or list item replaces whatever else landed on the same words
+        evs = [e for e in evs if not hit(e)]
+        lst = [l for l in (EV.extract_lists(words, exl)+EV.extract_name_groups(words, extra, exl) if a.generic_lists else []) if start <= l['t0'] <= start+dur and not hit(l) and not any(abs(l['t0']-e['t0']) < 0.5 for e in evs)]
+        evs = sorted(evs+lst+coord, key=lambda e: e['t0']); print(f'list items: {len(lst)+len(coord)} ({len(coord)} from and/or lists)')
     kwl = [l.strip() for l in open(a.keywords, encoding='utf8') if l.strip()] if a.keywords else []
-    pool = [] if a.no_key else EV.extract_keys(words, extra, exl, kwl)
+    pool = [] if a.no_key else [k for k in EV.extract_keys(words, extra, exl, kwl) if keep(k) and (' ' in k['text'] or k['text'].isupper() or a.loose_keys)]    # names of 2+ words and acronyms; one capitalised word alone is too often a demonym or a heading
     for c in pool: c['score'] = 6
-    if not a.no_key: pool += [c for c in EV.extract_important(words, extra, exl) if start <= c['t0'] <= start+dur]
+    if not a.no_key and a.loose_keys: pool += [c for c in EV.extract_important(words, extra, exl) if start <= c['t0'] <= start+dur]      # filler words: only with --loose-keys
+    if not a.no_lists: pool = [c for c in pool if not hit(c)]
+    if not a.no_key:      # people, organisations and named things of 2+ words always get a callout; a place already inside such a name gives way to it
+        taken = lambda c: any(c['t0'] < e['t1']+0.05 and c['t1'] > e['t0']-0.05 and e['kind'] == 'number' for e in evs)
+        nm = [c for c in pool if ' ' in c['text'] and not c['text'].isupper() and start <= c['t0'] <= start+dur and not taken(c) and not (not a.no_lists and hit(c))]
+        for c in nm: evs = [e for e in evs if not (e['kind'] == 'place' and e['t0'] >= c['t0']-0.05 and e['t1'] <= c['t1']+0.05)]; c['score'] = 8
+        evs = sorted(evs+nm, key=lambda e: e['t0']); print(f'names: {len(nm)}')
     EV.punctuate(evs, words); EV.punctuate(pool, words)
     if a.annotations and emode != 'auto':
         near = lambda c: any(abs(c['t0']-f['t0']) < 1.2 or c['text'].lower() == f['text'].lower().rstrip('?!.') for f in file_ev)
@@ -116,14 +136,16 @@ elif not a.no_editorial:
     def try_place(e):
         """place one editorial inside its own scene (never crossing an image change); returns a record or None."""
         k = int(np.searchsorted(cut_arr, e['t0']+0.05)); scene_end = float(cut_arr[k]) if k < len(cut_arr) else start+dur
-        scene_end = min(scene_end, start+dur); t0 = max(start, e['t0']-0.1); t1 = min(scene_end-0.08, max(e['t1']+1.4, t0+2.2), t0+4.0) if 'show_until' not in e else min(scene_end-0.08, max(e['show_until'], t0+0.8))
+        scene_end = min(scene_end, start+dur); t0 = max(start, e['t0']-0.03); t1 = min(scene_end-0.08, max(e['t1']+1.4, t0+2.2), t0+4.0) if 'show_until' not in e else min(scene_end-0.08, max(e['show_until'], t0+0.8))
         if t1-t0 < (0.7 if 'show_until' in e else 0.9): return None
+        if not e.get('list') and any((not r_.get('list')) and u0 < t1 and u1 > t0+0.5 for (u0, u1, _bx, r_) in used): return None      # one callout on screen at a time (list items may share the screen)
         frames = []
         for tt in np.linspace(t0, max(t0, t1-0.05), 4):
             cap.set(cv2.CAP_PROP_POS_MSEC, tt*1000); ok, fr = cap.read()
             if ok: frames.append(fr)
         if not frames: return None
-        mask = LY.window_mask(frames); avoid = [bx for (u0, u1, bx, _r) in used if u0 < t1 and u1 > t0+0.4]; priority = e.get('score', 0) >= 5
+        fs = next((f_ for (q0_, q1_, f_) in face_scenes if q0_-0.05 <= e['t0'] < q1_), None)      # the review listed this scene's faces: text may go anywhere else
+        mask = LY.window_mask(frames, faces_only=True, boxes=fs) if fs is not None else LY.window_mask(frames); avoid = [bx for (u0, u1, bx, _r) in used if u0 < t1 and u1 > t0+0.4]; priority = e.get('score', 0) >= 5
         for tol in ((0.012, 0.03, 0.06) if priority else (0.012, 0.03)):
             pos = None
             for sc, wrap in ((1.0, False), (0.86, False), (0.86, True), (0.74, False), (0.74, True), (0.63, True), (0.54, True), (0.46, True)):
@@ -137,7 +159,7 @@ elif not a.no_editorial:
         lum = float(np.mean([cv2.cvtColor(f[y:y+bh, x:x+bw], cv2.COLOR_BGR2GRAY).mean() for f in frames if f[y:y+bh, x:x+bw].size]))/255
         dark_bg = lum < 0.45; ink = (255, 244, 220) if dark_bg else (42, 26, 16); under = (255, 179, 71) if dark_bg else (200, 64, 42)
         ang = random.Random(hash(e['text']) & 0xffff).uniform(-2.2, 2.2) if EDSTYLE != 'v4' else random.Random(hash(e['text']) & 0xffff).uniform(-1.2, 1.2)
-        rec = dict(kind=e['kind'], text=e['text'].upper(), style=EDSTYLE, t0=round(t0, 2), t1=round(t1, 2), x=x, y=y, w=bw, h=bh, font_px=round(fpx0*sc, 1), wrap=bool(wrap), max_w=int(W*0.62), ink=ink, under=under, angle=round(ang, 2), overlap=round(ov, 4), seed=len(placed))
+        rec = dict(kind=e['kind'], text=e['text'].upper(), style=EDSTYLE, t0=round(t0, 2), t1=round(t1, 2), x=x, y=y, w=bw, h=bh, font_px=round(fpx0*sc, 1), wrap=bool(wrap), max_w=int(W*0.62), ink=ink, under=under, angle=round(ang, 2), overlap=round(ov, 4), seed=len(placed), list=bool(e.get('list')))
         for k_, (u0, u1, bx, r_) in enumerate(used):          # an earlier callout still fading out when this one starts: end it now
             if u0 < t0 < u1 and u1-t0 <= 0.4 and t0-u0 >= 0.5: used[k_] = (u0, t0, bx, r_); r_['t1'] = round(t0, 2)
         used.append((t0, t1, (x, y, x+int(bw*1.12), y+int(bh*1.12)), rec)); return rec
@@ -155,7 +177,7 @@ elif not a.no_editorial:
             s0, s1 = scenes[k]
             for kk in (k, k-1, k-2):          # the scene that closed the run first, then the ones before it
                 if kk < 0: continue
-                q0, q1 = scenes[kk]; cands = sorted([c for c in pool if q0 <= c['t0'] < q1-0.9 and not any(abs(c['t0']-p['t0']) < 1.2 and c['text'].upper() == p['text'] for p in placed)], key=lambda c: -c.get('score', 0))
+                q0, q1 = scenes[kk]; cands = sorted([c for c in pool if q0 <= c['t0'] < q1-0.9 and c.get('score', 0) >= 3 and not any(abs(c['t0']-p['t0']) < 1.2 and c['text'].upper() == p['text'] for p in placed)], key=lambda c: -c.get('score', 0))
                 done = False
                 for c in cands[:6]:
                     r = try_place(c)

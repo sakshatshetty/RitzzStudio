@@ -41,7 +41,7 @@ def parse_num_words(toks):
 def fmt(v, kind):
     return str(v) if kind == 'year' else f'{v:,}'
 
-def extract(words, places_extra=(), exclude=(), min_gap=3.5, seed_file=None):
+def extract(words, places_extra=(), exclude=(), min_gap=3.5, seed_file=None, dedupe=True):
     toks = [(clean(w['word'] if isinstance(w, dict) else w[0]), (w['start'] if isinstance(w, dict) else w[1]), (w['end'] if isinstance(w, dict) else w[2])) for w in words]
     low = [plain(t[0]) for t in toks]
     raw = [(w['word'] if isinstance(w, dict) else w[0]).strip() for w in words]
@@ -122,7 +122,7 @@ def extract(words, places_extra=(), exclude=(), min_gap=3.5, seed_file=None):
     for e in ev:
         if e['kind'] == 'place':
             k = e['text'].lower()
-            if k in lastp and e['t0']-lastp[k] < 40: continue
+            if dedupe and k in lastp and e['t0']-lastp[k] < 40: continue
             lastp[k] = e['t0']
         if out:
             gap = e['t0']-out[-1]['t0']
@@ -154,7 +154,9 @@ def extract_keys(words, places_extra=(), exclude=(), keywords=()):
             if nx and nx[0].isupper() and low[j+1] not in START_STOP and low[j+1] not in months: j += 1
             elif low[j+1] in CONNECT and j+2 < len(toks) and toks[j+2][0] and toks[j+2][0][0].isupper() and not endp(j+1): j += 2
             else: break
-        words_in = [t[0] for t in toks[i:j+1]]; phrase = ' '.join(words_in); pl = phrase.lower()
+        words_in = [t[0] for t in toks[i:j+1]]
+        if len(words_in) > 1 and words_in[0].lower().endswith(("'s", "’s")): words_in = words_in[1:]       # "Bolivia's Hugo Banzer" -> "Hugo Banzer"
+        phrase = ' '.join(words_in); pl = phrase.lower()
         acronym = len(words_in) == 1 and len(phrase) >= 3 and phrase.isupper()
         multi = len(words_in) >= 2
         single_ok = len(words_in) == 1 and len(phrase) >= 6 and not sent_start
@@ -329,6 +331,70 @@ def extract_name_groups(words, places_extra=(), exclude=()):
         for q, k in enumerate(g):
             k = dict(k, list=True, score=7); k['show_until'] = (g[q+1]['t0']-0.02) if q+1 < len(g) else k['t1']+1.6; out.append(k)
     return out
+
+
+def extract_coordinated(words, ents, exclude=()):
+    """'and' / 'or' lists of two or more numbers, or of places and names ('Bolivia and Peru', '4 or 5 hours', 'Chile, Peru and Bolivia'):
+    every item gets its own editorial, popping up as it is spoken. ents = extract() / extract_keys() results.
+    Items spoken close together stay up together; items spoken apart replace each other. Returns the list items (list=True)."""
+    raw = [w['word'].strip() for w in words]; low = [plain(clean(r)) for r in raw]; ex = {e.lower() for e in exclude}
+    def span(e):
+        i0 = next((k for k, w in enumerate(words) if abs(w['start']-e['t0']) < 0.021), None); i1 = next((k for k, w in enumerate(words) if abs(w['end']-e['t1']) < 0.021 and (i0 is None or k >= i0)), None)
+        return None if i0 is None or i1 is None else (i0, i1)
+    cls = lambda e: 'num' if e['kind'] == 'number' else 'name'
+    sp = [(e, span(e)) for e in ents if not any(x in e['text'].lower() for x in ex)]; sp = [(e, s) for e, s in sp if s]
+    # a phrase that already contains the whole coordination ('Bolivia and Peru') is replaced by its parts
+    parts = []
+    for e, s in sp:
+        if e['kind'] == 'key' and any(low[k] in ('and', 'or') for k in range(s[0], s[1]+1)):
+            grp = []
+            for k in list(range(s[0], s[1]+1))+[None]:
+                if k is None or low[k] in ('and', 'or') or (grp and raw[grp[-1]].endswith(',')):
+                    if grp: parts.append((dict(kind='key', text=' '.join(clean(raw[g]) for g in grp).strip(' .,'), t0=words[grp[0]]['start'], t1=words[grp[-1]]['end']), (grp[0], grp[-1])))
+                    grp = []
+                    if k is None or low[k] in ('and', 'or'): continue
+                grp.append(k)
+        else: parts.append((e, s))
+    sp = [(e, s) for e, s in parts if not any(low[k] in ('and', 'or') for k in range(s[0], s[1]+1))]
+    sp.sort(key=lambda p: (p[1][0], -p[1][1])); chains = []; cur = []
+    for e, s in sp:
+        if cur and s[0] > cur[-1][1][1]:
+            pe, ps = cur[-1]; between = range(ps[1]+1, s[0])
+            conn = any(low[k] in ('and', 'or', 'nor', 'plus') for k in between)
+            joined = cls(pe) == cls(e) and len(between) <= 2 and not any(raw[k].endswith(('.', '!', '?', ';', ':')) for k in range(ps[1], s[0]))                 and all(low[k] in ('and', 'or', 'nor', 'plus') or raw[k].endswith(',') for k in between) and (conn or raw[ps[1]].endswith(','))
+            if joined: cur.append((e, s)); continue
+        if cur and s[0] <= cur[-1][1][1]: continue          # overlaps the previous item
+        if len(cur) >= 2: chains.append(cur)
+        cur = [(e, s)]
+    if len(cur) >= 2: chains.append(cur)
+    out = []
+    for ch in chains:
+        items = [dict(e, list=True, score=7) for e, _ in ch]; end = items[-1]['t1']
+        for q, it in enumerate(items):
+            nxt = items[q+1]['t0'] if q+1 < len(items) else None
+            it['show_until'] = (nxt-0.02) if nxt is not None and nxt-it['t0'] >= 1.2 else end+1.6      # spoken apart: replaced by the next; spoken together: stay up together
+        out += items
+    return out
+
+
+MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december']
+def merge_dates(words, evs):
+    """'March 23, 1879' / 'February 1878' / 'April 5' become ONE editorial; the separate number editorials inside the date are dropped."""
+    raw = [w['word'].strip() for w in words]; out = list(evs); dates = []
+    for i, r in enumerate(raw):
+        m = plain(clean(r))
+        if m not in MONTHS or not clean(r)[:1].isupper() or i+1 >= len(raw): continue
+        k = i+1; day = year = None
+        d = re.fullmatch(r'(\d{1,2})(?:st|nd|rd|th)?', plain(clean(raw[k])))
+        if d and 1 <= int(d.group(1)) <= 31: day = int(d.group(1)); k += 1
+        y = re.fullmatch(r'(1[0-9]{3}|20[0-9]{2})', plain(clean(raw[k]))) if k < len(raw) else None
+        if y: year = y.group(1); k += 1
+        if day is None and year is None: continue
+        txt = clean(r).capitalize()+(f' {day}' if day else '')+((', ' if day else ' ')+year if year else '')
+        dates.append(dict(kind='number', text=txt, t0=words[i]['start'], t1=words[k-1]['end']))
+    if not dates: return evs
+    out = [e for e in out if not any(e['t0'] < d['t1']+0.05 and e['t1'] > d['t0']-0.05 for d in dates)]
+    return sorted(out+dates, key=lambda e: e['t0'])
 
 
 def punctuate(items, words):

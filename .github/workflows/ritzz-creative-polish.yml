@@ -206,6 +206,7 @@ jobs:
             --workdir .pipeline-artifacts/polish-work)
           # exact scene timing from the V2 project (no cut detection) and, when present, the image review annotations
           if [[ -s "$PROJECT_DIR/video/synced_video_plan.json" ]]; then args+=(--plan "$PROJECT_DIR/video/synced_video_plan.json"); fi
+          if [[ -s "$PROJECT_DIR/storyboard/storyboard_source.json" ]]; then args+=(--script "$PROJECT_DIR/storyboard/storyboard_source.json"); fi
           if [[ -s "$PROJECT_DIR/annotations.json" ]]; then args+=(--annotations "$PROJECT_DIR/annotations.json"); fi
           if [[ -n "$NAME_FIXES" ]]; then args+=(--fix "$NAME_FIXES"); fi
           if [[ -n "$EXCLUDE_NAMES" ]]; then args+=(--exclude "$EXCLUDE_NAMES"); fi
