@@ -48,6 +48,7 @@ python scripts/polish.py in.mp4 out.mp4 [options]
 --no-lists                    do not add one editorial per list item
 --grain 0.5 --crf 20 --max-mbps 8   grain amount, quality, bitrate ceiling
 --target-mbps 10              encode at ~10 Mbps average (1080p) instead of CRF; required for files that go to the private upload workflow (it only accepts 8-12 Mbps)
+--popups auto                 pop-up stills: when the narrator names a thing ("the lighthouse"), the small main object of that scene pops out as a cut-out sticker (flat art) or a framed spotlight zoom (busy art). No new images. Only in scenes without an editorial, at most one per --popup-every (9) s, lasting --popup-secs (2.4) s; skipped when the object is already large on screen (< 1.5x enlargement). Default off
 --min-gap 1.2                 minimum seconds between numbers/places
 --strength 1.0                gradient overlay strength
 --font path.ttf               handwritten TTF for style v1 (defaults: Ink Free, Segoe Print, Lucida Handwriting, Noteworthy, then the bundled Caveat)
@@ -62,6 +63,7 @@ python scripts/polish.py in.mp4 out.mp4 [options]
 ## Files
 - `scripts/polish.py`: CLI and pipeline (analysis, placement, SFX plan, subtitles, frame compositing, ffmpeg encode).
 - `scripts/subtitles.py`: caption chunking, `.srt` export, the four burned-in styles (classic, karaoke, pop, cinematic), and detector for captions already burned into the video.
+- `scripts/popups.py`: pop-up stills (noun cues, object cut-out / spotlight, pop-in animation).
 - `scripts/events.py`: number/place detection from word timestamps (number-word parser, year handling, gazetteer, cue rules, de-duplication).
 - `scripts/layout.py`: importance mask and safe-box search.
 - `scripts/handwriting.py`: editorial renderer with the four styles (v1-v4).
