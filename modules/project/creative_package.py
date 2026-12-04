@@ -63,6 +63,7 @@ class CreativePackageManifest(BaseModel):
     tags_file: str = Field(min_length=1)
     thumbnail_file: str = Field(min_length=1)
     storyboard_file: str = Field(min_length=1)
+    annotations_file: str | None = Field(default=None, min_length=1)
     image_files: list[str] = Field(min_length=1)
 
     @field_validator("project_id")
@@ -324,6 +325,10 @@ def materialize_creative_package(
         json.dumps(packaging.to_dict(), indent=2, ensure_ascii=False) + "\n",
         encoding="utf-8",
     )
+    if package.manifest.annotations_file:
+        (project_directory / "annotations.json").write_bytes(
+            package.source_files[package.manifest.annotations_file]
+        )
     thumbnail_path = project_directory / "thumbnail" / "supplied_thumbnail.png"
     thumbnail_path.write_bytes(package.thumbnail)
     storyboard_path = project_directory / "storyboard" / "storyboard_source.json"
@@ -416,6 +421,10 @@ def load_creative_package(archive_path: str | Path) -> CreativePackage:
                 field: _validate_manifest_path(getattr(manifest, field), field)
                 for field in _REQUIRED_FILE_FIELDS
             }
+            if manifest.annotations_file is not None:
+                referenced["annotations_file"] = _validate_manifest_path(
+                    manifest.annotations_file, "annotations_file"
+                )
             image_files = [
                 _validate_manifest_path(name, "image_files")
                 for name in manifest.image_files
@@ -550,6 +559,22 @@ def load_creative_package(archive_path: str | Path) -> CreativePackage:
                     "INPUT_VALIDATION_FAILED: storyboard narration excerpts must "
                     "cover the supplied script exactly once and in order."
                 )
+            if "annotations_file" in referenced:
+                try:
+                    annotations = json.loads(source_files[referenced["annotations_file"]])
+                    annotated = annotations["scenes"]
+                    if annotations.get("version") != 1 or not isinstance(annotated, dict):
+                        raise ValueError("version must be 1 and scenes an object")
+                except (ValueError, TypeError, KeyError) as exc:
+                    raise CreativePackageError(
+                        f"INPUT_VALIDATION_FAILED: annotations.json is invalid: {exc}"
+                    ) from exc
+                unknown = sorted(set(annotated) - set(scene_ids))
+                if unknown:
+                    raise CreativePackageError(
+                        "INPUT_VALIDATION_FAILED: annotations.json names scenes that are "
+                        "not in the storyboard: " + ", ".join(unknown)
+                    )
             for scene in storyboard.scenes:
                 image_data = source_files[scene.image_file]
                 _validate_scene_image(image_data, scene.image_file)

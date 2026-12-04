@@ -817,3 +817,50 @@ def test_final_package_keeps_metadata_and_packages_processed_thumbnail(
     with ZipFile(approved_output) as final_package:
         manifest = json.loads(final_package.read("package_manifest.json"))
         assert manifest["human_approval"] == "APPROVED"
+
+
+def _annotations(scene_id="scene_001"):
+    return json.dumps(
+        {"version": 1, "scenes": {scene_id: {"items": [
+            {"type": "editorial", "text": "Supplied narration", "phrase": "Supplied narration"}]}}}
+    ).encode()
+
+
+def test_optional_annotations_file_is_accepted_and_copied_to_project(tmp_path):
+    archive = tmp_path / "creative.zip"
+    data = _annotations()
+    _write_package(
+        archive,
+        overrides={"annotations_file": "annotations.json"},
+        extra_files={"annotations.json": data},
+    )
+    package = load_creative_package(archive)
+    _, project_directory = materialize_creative_package(package, tmp_path / "projects")
+    assert (project_directory / "annotations.json").read_bytes() == data
+    assert (project_directory / "creative_input" / "annotations.json").read_bytes() == data
+
+
+def test_package_without_annotations_still_loads(tmp_path):
+    archive = tmp_path / "creative.zip"
+    _write_package(archive)
+    package = load_creative_package(archive)
+    _, project_directory = materialize_creative_package(package, tmp_path / "projects")
+    assert not (project_directory / "annotations.json").exists()
+
+
+def test_unreferenced_annotations_file_is_still_rejected(tmp_path):
+    archive = tmp_path / "creative.zip"
+    _write_package(archive, extra_files={"annotations.json": _annotations()})
+    with pytest.raises(CreativePackageError, match="unexpected"):
+        load_creative_package(archive)
+
+
+def test_annotations_naming_unknown_scene_is_rejected(tmp_path):
+    archive = tmp_path / "creative.zip"
+    _write_package(
+        archive,
+        overrides={"annotations_file": "annotations.json"},
+        extra_files={"annotations.json": _annotations("scene_999")},
+    )
+    with pytest.raises(CreativePackageError, match="not in the storyboard"):
+        load_creative_package(archive)

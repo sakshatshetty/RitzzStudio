@@ -491,6 +491,26 @@ try {
     $tagsName = "04_${projectId}_Tags.txt"
     $thumbnailName = "05_${projectId}_Thumbnail.png"
     $storyboardName = 'storyboard.json'
+    $annotationsSource = Join-Path $InputDirectory 'annotations.json'
+    $annotationsBytes = $null
+    if (Test-Path -LiteralPath $annotationsSource -PathType Leaf) {
+        $annotationsBytes = [System.IO.File]::ReadAllBytes($annotationsSource)
+        try {
+            $annotationsDoc = [System.Text.Encoding]::UTF8.GetString($annotationsBytes) | ConvertFrom-Json -ErrorAction Stop
+        }
+        catch {
+            throw "annotations.json is not valid JSON: $($_.Exception.Message)"
+        }
+        if ($annotationsDoc.version -ne 1 -or $null -eq $annotationsDoc.scenes) {
+            throw 'annotations.json must have "version": 1 and a "scenes" object.'
+        }
+        $knownSceneIds = @($storyboard.scenes | ForEach-Object { $_.scene_id })
+        $badScenes = @($annotationsDoc.scenes.PSObject.Properties.Name | Where-Object { $_ -notin $knownSceneIds })
+        if ($badScenes.Count -gt 0) {
+            throw "annotations.json names scenes that are not in the storyboard: $($badScenes -join ', ')"
+        }
+        Write-Host "annotations.json found: $(@($annotationsDoc.scenes.PSObject.Properties).Count) annotated scene(s) will ship in the package." -ForegroundColor Green
+    }
     $sceneFileNames = @(
         foreach ($scene in $storyboard.scenes) {
             "images\$($scene.scene_id).png"
@@ -515,6 +535,7 @@ try {
         storyboard_file = $storyboardName
         image_files = $imageFileReferences
     }
+    if ($null -ne $annotationsBytes) { $manifest['annotations_file'] = 'annotations.json' }
     $manifestText = ($manifest | ConvertTo-Json -Depth 4) + "`n"
     $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
     $script:Utf8NoBom = $utf8NoBom
@@ -526,6 +547,7 @@ try {
         $storyboardName = $utf8NoBom.GetBytes($storyboardJson + "`n")
         'project.json' = $utf8NoBom.GetBytes($manifestText)
     }
+    if ($null -ne $annotationsBytes) { $expectedFiles['annotations.json'] = $annotationsBytes }
 
     Write-Stage '[4/9] Creating the per-project staging folder and named files...'
     if (-not (Test-Path -LiteralPath $projectDirectory)) {

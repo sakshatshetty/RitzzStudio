@@ -9,7 +9,7 @@ Input: **one folder path** from the user. Everything is read from, and written t
 
 ## 1. Find the inputs
 - The brief: the single non-empty `*_FlowReady.txt` (or the only `.txt`) in the folder. If there are zero or several, stop and list them.
-- Scene images: `scene_NNN.png|jpg|jpeg` (ignore `thumbnail.*`, `999_*`, `901`-`904` references).
+- Scene images: `scene_NNN.png|jpg|jpeg`, also with a Flow timestamp or 8-hex suffix such as `scene_012_20261204101530.png` (the scene number is the id; ignore `thumbnail.*`, `999_*`, `901`-`904` references).
 - Read the brief's `#Storyboard` JSON: `scenes[].scene_id` and `scenes[].narration` are the only text you may quote. Keep `#Project ID` for the report.
 - If the project's `synced_video_plan.json` is available (it is in the V2 project's `video` folder; ask the user for its path if it is not in the given folder), also pass it as `--plan` when validating: every scene id must be a clip in it, and `scene_count` must equal its clip count. This is what polish uses to turn a scene id into an exact time.
 - Every image must have a matching scene id and vice versa; report any gap and continue with the scenes that have both.
