@@ -527,7 +527,7 @@ def test_filter_script_contains_concat() -> None:
         filter_script
     )
 
-    assert "zoompan" not in filter_script
+    assert "perspective" not in filter_script
     assert "loop=loop=-1" in filter_script
 
 
@@ -584,7 +584,7 @@ def test_pro_filter_script_applies_fade_overlay_and_sound_effect_mix(
     )
 
     assert "xfade=transition=fade:duration=0.500000:offset=0.500000" in filter_script
-    assert "zoompan=" in filter_script
+    assert "perspective=" in filter_script
     assert "drawtext=fontfile=" in filter_script
     assert "text='REVEAL'" in filter_script
     assert "amix=inputs=2:duration=first" in filter_script
@@ -686,7 +686,7 @@ def test_pro_render_keeps_audio_duration_with_transition_and_sound_effect(
     assert output.stat().st_size > 0
 
 
-def test_filter_script_contains_zoompan() -> None:
+def test_filter_script_uses_subpixel_perspective_zoom() -> None:
     renderer = FFmpegVideoRenderer()
 
     assembly_plan = VideoAssemblyPlan(
@@ -734,15 +734,15 @@ def test_filter_script_contains_zoompan() -> None:
         )
     )
 
-    assert "zoompan=" in (
+    assert "perspective=" in (
         filter_script
     )
 
     assert "fps=30" in (
         filter_script
     )
-    assert "format=yuv444p,scale=640:360:flags=lanczos" in filter_script
-    assert "scale=640:360:flags=lanczos" in filter_script
+    assert "eval=frame:interpolation=cubic" in filter_script
+    assert "zoompan" not in filter_script
     assert "on/29)*(on/29)*(3-2*(on/29))" in filter_script
 
 
