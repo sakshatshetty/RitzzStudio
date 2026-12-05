@@ -1,0 +1,165 @@
+name: RITZZ Narration Audio
+run-name: RITZZ Narration Audio - ${{ inputs.release_tag }} (${{ inputs.voice_profile }})
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Release tag containing Flow_Ready.txt (created by narration_audio.bat)
+        required: true
+        type: string
+      voice_profile:
+        description: Voice profile key from modules/project/config.py VOICE_PROFILES
+        required: true
+        type: choice
+        options:
+          - marcus_elevenlabs
+          - john_smallest.ai
+          - ivo_elevenlabs
+          - vyom_smallest.ai
+        default: john_smallest.ai
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ritzz-narration-${{ inputs.release_tag }}
+  cancel-in-progress: false
+
+jobs:
+  narration:
+    name: Generate and align narration audio
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
+      RITZZ_VOICE_ID: ${{ secrets.RITZZ_VOICE_ID }}
+      SMALLEST_API_KEY: ${{ secrets.smallestai_api_key }}
+      RITZZ_VOICE_PROFILE: ${{ inputs.voice_profile }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-whisperx.txt
+
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt
+
+      - name: Set up FFmpeg and FFprobe
+        uses: ./.github/actions/setup-ffmpeg
+
+      - name: Resolve selected voice profile
+        id: voice
+        run: |
+          python - <<'PY'
+          import os
+
+          from modules.project.config import get_voice_profile
+
+          profile = get_voice_profile(os.environ["RITZZ_VOICE_PROFILE"])
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              output.write(f"provider={profile.provider}\n")
+          PY
+
+      - name: Validate voice credentials
+        run: >-
+          python scripts/validate_pipeline_prerequisites.py
+          --creative-package
+          --voice-profile "$RITZZ_VOICE_PROFILE"
+
+      - name: Cache WhisperX alignment model
+        if: ${{ steps.voice.outputs.provider == 'smallestai' }}
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/torch-cache
+          key: ${{ runner.os }}-whisperx-align-${{ hashFiles('requirements-whisperx.txt') }}
+
+      - name: Install WhisperX for Smallest.ai narration alignment
+        if: ${{ steps.voice.outputs.provider == 'smallestai' }}
+        run: |
+          set -euo pipefail
+          echo "TORCH_HOME=$RUNNER_TEMP/torch-cache" >> "$GITHUB_ENV"
+          python -m venv "$RUNNER_TEMP/whisperx-env"
+          "$RUNNER_TEMP/whisperx-env/bin/python" -m pip install -r requirements-whisperx.txt
+          echo "RITZZ_WHISPERX_PYTHON=$RUNNER_TEMP/whisperx-env/bin/python" >> "$GITHUB_ENV"
+
+      - name: Download Flow_Ready.txt from the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$RELEASE_TAG" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$ ]]; then
+            echo "release_tag contains unsupported characters." >&2
+            exit 1
+          fi
+          mkdir -p .pipeline-artifacts
+          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
+            --pattern "Flow_Ready.txt" --dir .pipeline-artifacts --clobber
+          test -s .pipeline-artifacts/Flow_Ready.txt
+
+      - name: Validate Flow-ready text and create the narration project
+        id: project
+        run: python scripts/import_flowready_narration.py --flow-ready .pipeline-artifacts/Flow_Ready.txt
+
+      - name: Generate and align narration
+        env:
+          RITZZ_PROJECT_ID: ${{ steps.project.outputs.project_id }}
+          RITZZ_RESUME: "false"
+          RITZZ_RERUN_FROM_STAGE: CONTINUE
+          RITZZ_WHISPERX_PYTHON: ${{ runner.temp }}/whisperx-env/bin/python
+        run: python scripts/run_voice_stage.py
+
+      - name: Collect narration files
+        env:
+          PROJECT_ID: ${{ steps.project.outputs.project_id }}
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import os, shutil
+          from pathlib import Path
+
+          from modules.project.manager import ProjectManager
+
+          manager = ProjectManager(Path("projects"))
+          project = manager.load_project(os.environ["PROJECT_ID"])
+          voice = manager.get_project_path(project) / "voice"
+          out = Path(".pipeline-artifacts/narration")
+          out.mkdir(parents=True, exist_ok=True)
+          shutil.copy2(voice / "narration.mp3", out / f"{os.environ['PROJECT_ID']}_narration.mp3")
+          shutil.copy2(voice / "narration_result.json", out / f"{os.environ['PROJECT_ID']}_narration_result.json")
+          PY
+          ls -la .pipeline-artifacts/narration
+
+      - name: Upload narration audio
+        uses: actions/upload-artifact@v4
+        with:
+          name: ritzz-narration-${{ steps.project.outputs.project_id }}
+          path: .pipeline-artifacts/narration/
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish download link
+        env:
+          PROJECT_ID: ${{ steps.project.outputs.project_id }}
+          VOICE: ${{ inputs.voice_profile }}
+        run: |
+          {
+            echo "## RITZZ narration audio"
+            echo
+            echo "Project: \`$PROJECT_ID\`  |  Voice: \`$VOICE\`"
+            echo
+            echo "Download the \`ritzz-narration-$PROJECT_ID\` artifact below. GitHub delivers artifacts as a ZIP; extract \`${PROJECT_ID}_narration.mp3\` from it."
+            echo
+            echo "Or from PowerShell with GitHub CLI:"
+            echo '```powershell'
+            echo "gh run download ${GITHUB_RUN_ID} --repo ${GITHUB_REPOSITORY} --name ritzz-narration-${PROJECT_ID} --dir \"\$env:USERPROFILE\\Downloads\""
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
