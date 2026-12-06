@@ -90,6 +90,22 @@ class YouTubeProvider:
         self._expected_channel_title = channel_title
         return {"channel_id": channel_id, "channel_title": channel_title}
 
+    def set_thumbnail(self, video_id: str, thumbnail_file: str | Path) -> None:
+        path = Path(thumbnail_file)
+        if not path.is_file():
+            raise FileNotFoundError(f"Thumbnail file does not exist: {path}")
+        if path.stat().st_size > 2_000_000:
+            raise ValueError("YouTube thumbnails must be under 2 MB.")
+        mimetype = "image/png" if path.suffix.casefold() == ".png" else "image/jpeg"
+        try:
+            from googleapiclient.http import MediaFileUpload
+        except ImportError as exc:
+            raise RuntimeError("Thumbnail upload requires google-api-python-client.") from exc
+        self.service.thumbnails().set(
+            videoId=video_id,
+            media_body=MediaFileUpload(str(path), mimetype=mimetype),
+        ).execute()
+
     def upload_video(
         self,
         *,

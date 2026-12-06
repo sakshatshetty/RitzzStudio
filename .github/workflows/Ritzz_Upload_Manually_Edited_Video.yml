@@ -14,7 +14,7 @@ on:
         type: choice
         options:
           - Ritzz-Explains
-          - RitzzHistory
+          - SaranC
           - RitzzTech1
       approve_private_upload:
         description: Confirm that you reviewed the video and approve its private upload
@@ -66,9 +66,9 @@ jobs:
     timeout-minutes: 90
     env:
       GOOGLE_CLIENT_SECRETS_B64: ${{ secrets.GOOGLE_CLIENT_SECRETS_B64 }}
-      GOOGLE_TOKEN_B64: ${{ inputs.youtube_channel == 'Ritzz-Explains' && secrets.GOOGLE_TOKEN_B64 || inputs.youtube_channel == 'RitzzHistory' && secrets.GOOGLE_TOKEN_RITZZ_HISTORY_B64 || inputs.youtube_channel == 'RitzzTech1' && secrets.GOOGLE_TOKEN_RITZZ_TECH_B64 || '' }}
+      GOOGLE_TOKEN_B64: ${{ inputs.youtube_channel == 'Ritzz-Explains' && secrets.GOOGLE_TOKEN_B64 || inputs.youtube_channel == 'SaranC' && secrets.GOOGLE_TOKEN_RITZZ_HISTORY_B64 || inputs.youtube_channel == 'RitzzTech1' && secrets.GOOGLE_TOKEN_RITZZ_TECH_B64 || '' }}
       RITZZ_YOUTUBE_CHANNEL: ${{ inputs.youtube_channel }}
-      RITZZ_YOUTUBE_CHANNEL_TITLE: ${{ inputs.youtube_channel == 'Ritzz-Explains' && 'Ritzz' || inputs.youtube_channel == 'RitzzHistory' && 'Ritzz History' || inputs.youtube_channel == 'RitzzTech1' && 'Ritzz Tech' }}
+      RITZZ_YOUTUBE_CHANNEL_TITLE: ${{ inputs.youtube_channel == 'Ritzz-Explains' && 'Ritzz' || inputs.youtube_channel == 'SaranC' && 'SaranC' || inputs.youtube_channel == 'RitzzTech1' && 'Ritzz Tech' }}
       RELEASE_TAG: ${{ inputs.release_tag }}
     steps:
       - name: Check out repository
@@ -95,6 +95,8 @@ jobs:
             --repo "$GITHUB_REPOSITORY" \
             --pattern '*.txt' \
             --pattern '*.mp4' \
+            --pattern 'Thumbnail.png' \
+            --pattern 'Thumbnail.jpg' \
             --dir "$input_dir"
 
       - name: Configure YouTube OAuth credentials

@@ -103,12 +103,22 @@ def find_release_inputs(input_directory: str | Path) -> tuple[Path, Path]:
     return text_files[0], video_files[0]
 
 
+def find_thumbnail(input_directory: str | Path) -> Path | None:
+    directory = Path(input_directory)
+    for name in ("Thumbnail.png", "Thumbnail.jpg", "thumbnail.png", "thumbnail.jpg"):
+        candidate = directory / name
+        if candidate.is_file() and candidate.stat().st_size > 0:
+            return candidate
+    return None
+
+
 def upload_release_video(
     *,
     text_file: str | Path,
     video_file: str | Path,
     provider: YouTubeProvider,
     expected_channel_title: str,
+    thumbnail_file: str | Path | None = None,
 ) -> dict[str, Any]:
     package = parse_flow_ready_metadata(text_file)
     channel = provider.verify_authenticated_channel(expected_channel_title)
@@ -118,9 +128,18 @@ def upload_release_video(
         description=package["description"],
         metadata=package["metadata"],
     )
+    thumbnail_status = "not provided"
+    if thumbnail_file is not None:
+        try:
+            provider.set_thumbnail(result["video_id"], thumbnail_file)
+            thumbnail_status = "set"
+        except Exception as exc:  # the video is already uploaded; do not fail the run
+            thumbnail_status = f"FAILED ({exc}); set it manually in YouTube Studio"
+            print(f"WARNING: thumbnail {thumbnail_status}", file=sys.stderr)
     return {
         "project_id": package["project_id"],
         "title": package["title"],
+        "thumbnail": thumbnail_status,
         "video_id": result["video_id"],
         "url": result["url"],
         "privacy_status": "private",
@@ -145,6 +164,7 @@ def main() -> int:
         video_file=video_file,
         provider=provider,
         expected_channel_title=channel_title,
+        thumbnail_file=find_thumbnail(args.input_directory),
     )
     print(json.dumps(result, indent=2))
 
@@ -156,6 +176,7 @@ def main() -> int:
                 f"- Title: {result['title']}\n"
                 f"- YouTube: {result['url']}\n"
                 f"- Channel: {result['youtube_channel']['channel_title']}\n"
+                f"- Thumbnail: {result['thumbnail']}\n"
                 "- Visibility: private\n"
             )
     return 0

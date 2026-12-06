@@ -194,3 +194,62 @@ def test_workflow_downloads_release_assets_and_requires_private_approval():
     assert "--pattern '*.mp4'" in workflow
     assert "python scripts/upload_claude_video.py" in workflow
     assert "The video will be uploaded privately." in workflow
+
+
+def test_upload_sets_the_thumbnail_and_a_thumbnail_failure_does_not_fail_the_upload(tmp_path):
+    from scripts.upload_claude_video import find_thumbnail
+
+    text_file = _write_text(tmp_path / "Flow_Ready.txt")
+    video_file = tmp_path / "Video.mp4"
+    video_file.write_bytes(b"mp4")
+    assert find_thumbnail(tmp_path) is None
+    thumbnail = tmp_path / "Thumbnail.png"
+    thumbnail.write_bytes(b"png")
+    assert find_thumbnail(tmp_path) == thumbnail
+
+    class FakeProvider:
+        fail = False
+
+        def verify_authenticated_channel(self, expected_title):
+            return {"channel_title": expected_title, "channel_id": "channel-1"}
+
+        def upload_video(self, **kwargs):
+            return {"video_id": "video-1", "url": "https://youtu.be/video-1"}
+
+        def set_thumbnail(self, video_id, thumbnail_file):
+            assert video_id == "video-1"
+            assert thumbnail_file == thumbnail
+            if self.fail:
+                raise RuntimeError("channel is not verified for custom thumbnails")
+
+    provider = FakeProvider()
+    result = upload_release_video(
+        text_file=text_file,
+        video_file=video_file,
+        provider=provider,
+        expected_channel_title="SaranC",
+        thumbnail_file=thumbnail,
+    )
+    assert result["thumbnail"] == "set"
+
+    provider.fail = True
+    result = upload_release_video(
+        text_file=text_file,
+        video_file=video_file,
+        provider=provider,
+        expected_channel_title="SaranC",
+        thumbnail_file=thumbnail,
+    )
+    assert result["video_id"] == "video-1"
+    assert result["thumbnail"].startswith("FAILED")
+
+
+def test_workflow_offers_saranc_and_downloads_the_thumbnail():
+    workflow = Path(".github/workflows/Ritzz_Upload_Manually_Edited_Video.yml").read_text(
+        encoding="utf-8"
+    )
+    assert "- SaranC" in workflow
+    assert "inputs.youtube_channel == 'SaranC' && secrets.GOOGLE_TOKEN_RITZZ_HISTORY_B64" in workflow
+    assert "&& 'SaranC' ||" in workflow
+    assert "--pattern 'Thumbnail.png'" in workflow
+    assert "--pattern 'Thumbnail.jpg'" in workflow
