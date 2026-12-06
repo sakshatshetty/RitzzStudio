@@ -95,8 +95,8 @@ jobs:
             --repo "$GITHUB_REPOSITORY" \
             --pattern '*.txt' \
             --pattern '*.mp4' \
-            --pattern 'Thumbnail.png' \
-            --pattern 'Thumbnail.jpg' \
+            --pattern '[Tt]humbnail.png' \
+            --pattern '[Tt]humbnail.jpg' \
             --dir "$input_dir"
 
       - name: Configure YouTube OAuth credentials

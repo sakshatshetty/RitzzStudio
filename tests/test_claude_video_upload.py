@@ -251,5 +251,5 @@ def test_workflow_offers_saranc_and_downloads_the_thumbnail():
     assert "- SaranC" in workflow
     assert "inputs.youtube_channel == 'SaranC' && secrets.GOOGLE_TOKEN_RITZZ_HISTORY_B64" in workflow
     assert "&& 'SaranC' ||" in workflow
-    assert "--pattern 'Thumbnail.png'" in workflow
-    assert "--pattern 'Thumbnail.jpg'" in workflow
+    assert "--pattern '[Tt]humbnail.png'" in workflow
+    assert "--pattern '[Tt]humbnail.jpg'" in workflow
