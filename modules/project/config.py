@@ -123,6 +123,10 @@ VOICE_PROFILES = {
         provider="elevenlabs",
         voice_id="c3GG2sqwKDB9oJcA0o6V",
     ),
+    "abhay_elevenlabs": VoiceProfile(
+        provider="elevenlabs",
+        voice_id="E0XZpcnyzAqDnxXoA920",
+    ),
     "vyom_smallest.ai": VoiceProfile(
         provider="smallestai",
         voice_id="vyom",

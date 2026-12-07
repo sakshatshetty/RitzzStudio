@@ -16,6 +16,7 @@ on:
           - marcus_elevenlabs
           - john_smallest.ai
           - ivo_elevenlabs
+          - abhay_elevenlabs
           - vyom_smallest.ai
         default: john_smallest.ai
 
@@ -101,8 +102,20 @@ jobs:
             exit 1
           fi
           mkdir -p .pipeline-artifacts
+          # The release asset keeps its original file name (for example
+          # Sakshath_Video1_FlowReady.txt); "Flow_Ready.txt" is only its label,
+          # which gh's --pattern does not match. Download the single .txt asset
+          # and normalise its name.
+          rm -f .pipeline-artifacts/Flow_Ready.txt
           gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
-            --pattern "Flow_Ready.txt" --dir .pipeline-artifacts --clobber
+            --pattern "*.txt" --dir .pipeline-artifacts --clobber
+          mapfile -t flow_files < <(find .pipeline-artifacts -maxdepth 1 -type f -name '*.txt' ! -name 'Flow_Ready.txt')
+          if [[ ${#flow_files[@]} -eq 1 ]]; then
+            mv "${flow_files[0]}" .pipeline-artifacts/Flow_Ready.txt
+          elif [[ ${#flow_files[@]} -gt 1 ]]; then
+            echo "Release $RELEASE_TAG has more than one .txt asset; expected exactly one." >&2
+            exit 1
+          fi
           test -s .pipeline-artifacts/Flow_Ready.txt
 
       - name: Validate Flow-ready text and create the narration project
