@@ -42,6 +42,7 @@ def _decode_json_secret(name: str) -> dict[str, Any]:
 def validate_prerequisites(
     *,
     creative_package: bool = False,
+    narration_only: bool = False,
     youtube_upload: bool = False,
     image_model: str | None = None,
     tts_provider: str = "smallestai",
@@ -51,8 +52,14 @@ def validate_prerequisites(
         raise ValueError(
             "Creative-package and YouTube-upload validation modes are mutually exclusive."
         )
-    if voice_profile is not None and not creative_package:
-        raise ValueError("Voice-profile validation requires creative-package mode.")
+    if narration_only and (creative_package or youtube_upload):
+        raise ValueError(
+            "Narration-only validation cannot be combined with creative-package or YouTube-upload modes."
+        )
+    if voice_profile is not None and not (creative_package or narration_only):
+        raise ValueError(
+            "Voice-profile validation requires creative-package or narration-only mode."
+        )
     if voice_profile is None and tts_provider not in {"smallestai", "elevenlabs"}:
         raise ValueError(
             "Unsupported narration provider; choose smallestai or elevenlabs."
@@ -68,7 +75,7 @@ def validate_prerequisites(
             "GOOGLE_CLIENT_SECRETS_B64",
             "GOOGLE_TOKEN_B64",
         )
-    elif creative_package:
+    elif creative_package or narration_only:
         if selected_provider == "elevenlabs":
             provider_variables = ("ELEVENLABS_API_KEY",)
             if selected_profile is None or selected_profile.voice_id_env:
@@ -81,9 +88,13 @@ def validate_prerequisites(
         else:
             provider_variables = ("SMALLEST_API_KEY",)
         required_variables = (
-            *provider_variables,
-            "GOOGLE_CLIENT_SECRETS_B64",
-            "GOOGLE_TOKEN_B64",
+            provider_variables
+            if narration_only
+            else (
+                *provider_variables,
+                "GOOGLE_CLIENT_SECRETS_B64",
+                "GOOGLE_TOKEN_B64",
+            )
         )
     else:
         required_variables = REQUIRED_ENVIRONMENT_VARIABLES
@@ -103,6 +114,16 @@ def validate_prerequisites(
     ]
     if missing:
         raise ValueError(f"Missing required pipeline secrets: {', '.join(missing)}")
+
+    if narration_only:
+        result = {
+            "required_secrets": str(len(required_variables)),
+            "google_credentials": "not required for narration-only",
+            "api_calls_made": "none",
+        }
+        if selected_provider == "smallestai":
+            result["smallest_api_key"] = "configured"
+        return result
 
     client_payload = _decode_json_secret("GOOGLE_CLIENT_SECRETS_B64")
     client_config = client_payload.get("installed") or client_payload.get("web")
@@ -132,6 +153,11 @@ def main() -> int:
         help="Validate the creative ZIP workflow's credentials instead of vidIQ.",
     )
     parser.add_argument(
+        "--narration-only",
+        action="store_true",
+        help="Validate only the voice credentials needed by the narration-only workflow.",
+    )
+    parser.add_argument(
         "--youtube-upload",
         action="store_true",
         help="Validate only YouTube OAuth credentials required for an upload.",
@@ -154,6 +180,7 @@ def main() -> int:
     arguments = parser.parse_args()
     result = validate_prerequisites(
         creative_package=arguments.creative_package,
+        narration_only=arguments.narration_only,
         youtube_upload=arguments.youtube_upload,
         image_model=arguments.image_model,
         tts_provider=arguments.tts_provider,

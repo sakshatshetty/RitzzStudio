@@ -71,7 +71,7 @@ jobs:
       - name: Validate voice credentials
         run: >-
           python scripts/validate_pipeline_prerequisites.py
-          --creative-package
+          --narration-only
           --voice-profile "$RITZZ_VOICE_PROFILE"
 
       - name: Cache WhisperX alignment model

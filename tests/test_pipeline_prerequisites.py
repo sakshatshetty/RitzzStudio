@@ -276,3 +276,33 @@ def test_validate_prerequisites_rejects_invalid_google_token(monkeypatch):
 
     with pytest.raises(ValueError, match="OAuth token"):
         validate_prerequisites()
+
+
+def test_narration_only_needs_voice_secrets_but_not_google(monkeypatch):
+    for name in (
+        "GOOGLE_CLIENT_SECRETS_B64",
+        "GOOGLE_TOKEN_B64",
+        "ELEVENLABS_API_KEY",
+        "RITZZ_VOICE_ID",
+    ):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("SMALLEST_API_KEY", "smallest-test-key")
+
+    result = validate_prerequisites(
+        narration_only=True, voice_profile="vyom_smallest.ai"
+    )
+
+    assert result["api_calls_made"] == "none"
+    assert result["smallest_api_key"] == "configured"
+
+
+def test_narration_only_still_requires_voice_secret(monkeypatch):
+    monkeypatch.delenv("SMALLEST_API_KEY", raising=False)
+
+    with pytest.raises(ValueError, match="SMALLEST_API_KEY"):
+        validate_prerequisites(narration_only=True, voice_profile="vyom_smallest.ai")
+
+
+def test_narration_only_cannot_combine_with_other_modes():
+    with pytest.raises(ValueError, match="cannot be combined"):
+        validate_prerequisites(narration_only=True, creative_package=True)
