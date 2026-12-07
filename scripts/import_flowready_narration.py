@@ -44,6 +44,15 @@ def parse_flow_ready(text: str) -> dict[str, str]:
         elif current is not None:
             sections[current].append(line)
     joined = {name: "\n".join(lines).strip() for name, lines in sections.items()}
+    if joined.get("title"):
+        # The master prompt puts "First 60s payoff: ..." on the line after the title,
+        # inside the #Title section. Keep only the title line.
+        title_lines = [
+            line.strip()
+            for line in joined["title"].splitlines()
+            if line.strip() and not re.match(r"^first\s+60s\s+payoff\s*:", line.strip(), re.IGNORECASE)
+        ]
+        joined["title"] = title_lines[0] if title_lines else ""
     for required in ("project id", "title", "word", "expected minutes", "script"):
         if not joined.get(required):
             raise ValueError(f"The Flow-ready text is missing a non-empty '#{required}' section.")
