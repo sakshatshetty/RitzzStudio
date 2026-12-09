@@ -86,7 +86,7 @@ def test_primary_workflow_selects_a_channel_and_uses_its_oauth_token():
     workflow = WORKFLOW.read_text(encoding="utf-8")
     dispatch_inputs = workflow.split("  creative_package_release_tag:", 1)[0]
 
-    for channel in ("Ritzz-Explains", "RitzzHistory", "RitzzTech1"):
+    for channel in ("Ritzz-Explains", "RitzzHistory", "RitzzTech1", "Sakshath"):
         assert f"          - {channel}" in dispatch_inputs
         assert f"inputs.youtube_channel == '{channel}'" in workflow
     assert "secrets.GOOGLE_TOKEN_B64" in workflow
@@ -97,6 +97,10 @@ def test_primary_workflow_selects_a_channel_and_uses_its_oauth_token():
     assert (
         "inputs.youtube_channel == 'RitzzTech1' && "
         "secrets.GOOGLE_TOKEN_RITZZ_TECH_B64"
+    ) in workflow
+    assert (
+        "inputs.youtube_channel == 'Sakshath' && "
+        "secrets.GOOGLE_TOKEN_SAKSHATH_B64"
     ) in workflow
     assert "|| '' }}" in workflow
     assert "RITZZ_YOUTUBE_CHANNEL_TITLE:" in workflow

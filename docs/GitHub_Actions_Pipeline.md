@@ -222,7 +222,7 @@ finite measured duration and valid character alignment; scene timing uses its
 actual timestamps, so shorter narration can produce a shorter video. Audio is
 never stretched.
 
-At workflow dispatch, select `Ritzz-Explains`, `RitzzHistory`, or `RitzzTech1`.
+At workflow dispatch, select `Ritzz-Explains`, `RitzzHistory`, `RitzzTech1`, or `Sakshath`.
 The selected channel is shown in the review summary and controls which
 channel-specific OAuth token is used for upload. The upload stage verifies the
 token's authenticated channel title before it creates approval state or uploads
@@ -423,6 +423,7 @@ provider and shared secrets:
 - `GOOGLE_TOKEN_B64` for `Ritzz-Explains` (`@Ritzz-Explains`)
 - `GOOGLE_TOKEN_RITZZ_HISTORY_B64` for `RitzzHistory` (`@RitzzHistory`)
 - `GOOGLE_TOKEN_RITZZ_TECH_B64` for `RitzzTech1` (`@RitzzTech1`)
+- `GOOGLE_TOKEN_SAKSHATH_B64` for `Sakshath` (`@SaranshExplains`)
 
 The V2 workflow uses the same Google OAuth secrets. Its selected voice profile
 determines which additional secrets are required:

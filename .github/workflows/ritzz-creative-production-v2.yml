@@ -39,6 +39,7 @@ on:
           - Ritzz-Explains
           - RitzzHistory
           - RitzzTech1
+          - Sakshath
         default: Ritzz-Explains
       editing_style:
         description: Hard cut keeps the current edit; History adds slow zooms; Pro adds directed edits; Fast_pace cuts at each scene's first spoken word
@@ -102,9 +103,9 @@ jobs:
       SMALLEST_API_KEY: ${{ secrets.smallestai_api_key }}
       RITZZ_VOICE_PROFILE: ${{ inputs.voice_profile }}
       GOOGLE_CLIENT_SECRETS_B64: ${{ secrets.GOOGLE_CLIENT_SECRETS_B64 }}
-      GOOGLE_TOKEN_B64: ${{ inputs.youtube_channel == 'Ritzz-Explains' && secrets.GOOGLE_TOKEN_B64 || inputs.youtube_channel == 'RitzzHistory' && secrets.GOOGLE_TOKEN_RITZZ_HISTORY_B64 || inputs.youtube_channel == 'RitzzTech1' && secrets.GOOGLE_TOKEN_RITZZ_TECH_B64 || '' }}
+      GOOGLE_TOKEN_B64: ${{ inputs.youtube_channel == 'Ritzz-Explains' && secrets.GOOGLE_TOKEN_B64 || inputs.youtube_channel == 'RitzzHistory' && secrets.GOOGLE_TOKEN_RITZZ_HISTORY_B64 || inputs.youtube_channel == 'RitzzTech1' && secrets.GOOGLE_TOKEN_RITZZ_TECH_B64 || inputs.youtube_channel == 'Sakshath' && secrets.GOOGLE_TOKEN_SAKSHATH_B64 || '' }}
       RITZZ_YOUTUBE_CHANNEL: ${{ inputs.youtube_channel }}
-      RITZZ_YOUTUBE_CHANNEL_TITLE: ${{ inputs.youtube_channel == 'Ritzz-Explains' && 'Ritzz' || inputs.youtube_channel == 'RitzzHistory' && 'Ritzz History' || inputs.youtube_channel == 'RitzzTech1' && 'Ritzz Tech' }}
+      RITZZ_YOUTUBE_CHANNEL_TITLE: ${{ inputs.youtube_channel == 'Ritzz-Explains' && 'Ritzz' || inputs.youtube_channel == 'RitzzHistory' && 'Ritzz History' || inputs.youtube_channel == 'RitzzTech1' && 'Ritzz Tech' || inputs.youtube_channel == 'Sakshath' && 'Sakshath' }}
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
