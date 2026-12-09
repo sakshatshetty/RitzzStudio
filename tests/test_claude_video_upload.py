@@ -216,7 +216,7 @@ def test_upload_sets_the_thumbnail_and_a_thumbnail_failure_does_not_fail_the_upl
         def upload_video(self, **kwargs):
             return {"video_id": "video-1", "url": "https://youtu.be/video-1"}
 
-        def set_thumbnail(self, video_id, thumbnail_file):
+        def set_thumbnail(self, *, video_id, thumbnail_file):
             assert video_id == "video-1"
             assert thumbnail_file == thumbnail
             if self.fail:

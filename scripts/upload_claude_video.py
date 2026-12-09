@@ -131,7 +131,7 @@ def upload_release_video(
     thumbnail_status = "not provided"
     if thumbnail_file is not None:
         try:
-            provider.set_thumbnail(result["video_id"], thumbnail_file)
+            provider.set_thumbnail(video_id=result["video_id"], thumbnail_file=thumbnail_file)
             thumbnail_status = "set"
         except Exception as exc:  # the video is already uploaded; do not fail the run
             thumbnail_status = f"FAILED ({exc}); set it manually in YouTube Studio"
