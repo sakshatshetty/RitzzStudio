@@ -30,6 +30,7 @@ on:
           - Ritzz-Explains
           - RitzzHistory
           - RitzzTech1
+          - Sakshath
         default: Ritzz-Explains
       creative_package_release_tag:
         description: Published GitHub release tag with creative-package.zip (NEW only)
@@ -79,9 +80,9 @@ jobs:
       ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
       RITZZ_VOICE_ID: ${{ secrets.RITZZ_VOICE_ID }}
       GOOGLE_CLIENT_SECRETS_B64: ${{ secrets.GOOGLE_CLIENT_SECRETS_B64 }}
-      GOOGLE_TOKEN_B64: ${{ inputs.youtube_channel == 'Ritzz-Explains' && secrets.GOOGLE_TOKEN_B64 || inputs.youtube_channel == 'RitzzHistory' && secrets.GOOGLE_TOKEN_RITZZ_HISTORY_B64 || inputs.youtube_channel == 'RitzzTech1' && secrets.GOOGLE_TOKEN_RITZZ_TECH_B64 || '' }}
+      GOOGLE_TOKEN_B64: ${{ inputs.youtube_channel == 'Ritzz-Explains' && secrets.GOOGLE_TOKEN_B64 || inputs.youtube_channel == 'RitzzHistory' && secrets.GOOGLE_TOKEN_RITZZ_HISTORY_B64 || inputs.youtube_channel == 'RitzzTech1' && secrets.GOOGLE_TOKEN_RITZZ_TECH_B64 || inputs.youtube_channel == 'Sakshath' && secrets.GOOGLE_TOKEN_SAKSHATH_B64 || '' }}
       RITZZ_YOUTUBE_CHANNEL: ${{ inputs.youtube_channel }}
-      RITZZ_YOUTUBE_CHANNEL_TITLE: ${{ inputs.youtube_channel == 'Ritzz-Explains' && 'Ritzz' || inputs.youtube_channel == 'RitzzHistory' && 'Ritzz History' || inputs.youtube_channel == 'RitzzTech1' && 'Ritzz Tech' }}
+      RITZZ_YOUTUBE_CHANNEL_TITLE: ${{ inputs.youtube_channel == 'Ritzz-Explains' && 'Ritzz' || inputs.youtube_channel == 'RitzzHistory' && 'Ritzz History' || inputs.youtube_channel == 'RitzzTech1' && 'Ritzz Tech' || inputs.youtube_channel == 'Sakshath' && 'Sakshath' }}
     steps:
       - name: Check out repository
         uses: actions/checkout@v4

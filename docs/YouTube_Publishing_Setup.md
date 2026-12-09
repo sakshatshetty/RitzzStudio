@@ -22,8 +22,9 @@ token with `scripts/verify_youtube_channel.py` before encoding it as a
 repository secret. Set `RITZZ_YOUTUBE_CHANNEL_TITLE` to the exact channel title
 being authorized when running that script. Configure
 `GOOGLE_TOKEN_B64` for `@Ritzz-Explains`,
-`GOOGLE_TOKEN_RITZZ_HISTORY_B64` for `@RitzzHistory`, and
-`GOOGLE_TOKEN_RITZZ_TECH_B64` for `@RitzzTech1`. The workflow checks that the
+`GOOGLE_TOKEN_RITZZ_HISTORY_B64` for `@RitzzHistory`,
+`GOOGLE_TOKEN_RITZZ_TECH_B64` for `@RitzzTech1`, and
+`GOOGLE_TOKEN_SAKSHATH_B64` for `@SaranshExplains` (channel title `Sakshath`). The workflow checks that the
 selected token resolves to the expected channel title before production and
 again before uploading.
 
