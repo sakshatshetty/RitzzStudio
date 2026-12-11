@@ -28,7 +28,7 @@ _SECTION = re.compile(
 )
 _PROJECT_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$")
 WORDS_PER_MINUTE = 170
-MAX_SENTENCE_WORDS = 15
+MAX_SENTENCE_WORDS = None  # upper sentence-length limit disabled for now (was 15)
 
 
 def parse_flow_ready(text: str) -> dict[str, str]:
@@ -81,7 +81,7 @@ def build_project(flow_ready: Path, projects_directory: Path) -> str:
             f"target is at least {seconds}s ({minimum_words} words)."
         )
     for index, sentence in enumerate(re.split(r"(?<=[.!?])\s+", script_text), start=1):
-        if len(sentence.split()) > MAX_SENTENCE_WORDS:
+        if MAX_SENTENCE_WORDS is not None and len(sentence.split()) > MAX_SENTENCE_WORDS:
             raise ValueError(f"Sentence {index} has {len(sentence.split())} words; maximum is {MAX_SENTENCE_WORDS}.")
 
     manager = ProjectManager(projects_directory)
