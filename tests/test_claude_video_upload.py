@@ -227,7 +227,7 @@ def test_upload_sets_the_thumbnail_and_a_thumbnail_failure_does_not_fail_the_upl
         text_file=text_file,
         video_file=video_file,
         provider=provider,
-        expected_channel_title="SaranC",
+        expected_channel_title="Investigation Affairs",
         thumbnail_file=thumbnail,
     )
     assert result["thumbnail"] == "set"
@@ -237,20 +237,20 @@ def test_upload_sets_the_thumbnail_and_a_thumbnail_failure_does_not_fail_the_upl
         text_file=text_file,
         video_file=video_file,
         provider=provider,
-        expected_channel_title="SaranC",
+        expected_channel_title="Investigation Affairs",
         thumbnail_file=thumbnail,
     )
     assert result["video_id"] == "video-1"
     assert result["thumbnail"].startswith("FAILED")
 
 
-def test_workflow_offers_saranc_and_downloads_the_thumbnail():
+def test_workflow_offers_ia_channel_and_downloads_the_thumbnail():
     workflow = Path(".github/workflows/Ritzz_Upload_Manually_Edited_Video.yml").read_text(
         encoding="utf-8"
     )
-    assert "- SaranC" in workflow
-    assert "inputs.youtube_channel == 'SaranC' && secrets.GOOGLE_TOKEN_RITZZ_HISTORY_B64" in workflow
-    assert "&& 'SaranC' ||" in workflow
-    assert "- Sakshath" in workflow and "GOOGLE_TOKEN_SAKSHATH_B64" in workflow
+    assert "- IA_Channel" in workflow
+    assert "inputs.youtube_channel == 'IA_Channel' && secrets.GOOGLE_TOKEN_RITZZ_HISTORY_B64" in workflow
+    assert "&& 'Investigation Affairs' ||" in workflow
+    assert "- SU_Channel" in workflow and "&& 'Saransh Uncovers' ||" in workflow and "GOOGLE_TOKEN_SAKSHATH_B64" in workflow
     assert "--pattern '[Tt]humbnail.png'" in workflow
     assert "--pattern '[Tt]humbnail.jpg'" in workflow

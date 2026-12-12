@@ -29,15 +29,15 @@ def main() -> int:
         token_secret_by_channel = {
             "Ritzz-Explains": "GOOGLE_TOKEN_B64",
             "RitzzHistory": "GOOGLE_TOKEN_RITZZ_HISTORY_B64",
-            "SaranC": "GOOGLE_TOKEN_RITZZ_HISTORY_B64",
-            "Sakshath": "GOOGLE_TOKEN_SAKSHATH_B64",
+            "IA_Channel": "GOOGLE_TOKEN_RITZZ_HISTORY_B64",
+            "SU_Channel": "GOOGLE_TOKEN_SAKSHATH_B64",
             "RitzzTech1": "GOOGLE_TOKEN_RITZZ_TECH_B64",
         }
         token_secret_by_title = {
             "ritzz": "GOOGLE_TOKEN_B64",
             "ritzz history": "GOOGLE_TOKEN_RITZZ_HISTORY_B64",
-            "saranc": "GOOGLE_TOKEN_RITZZ_HISTORY_B64",
-            "sakshath": "GOOGLE_TOKEN_SAKSHATH_B64",
+            "investigation affairs": "GOOGLE_TOKEN_RITZZ_HISTORY_B64",
+            "saransh uncovers": "GOOGLE_TOKEN_SAKSHATH_B64",
             "ritzz tech": "GOOGLE_TOKEN_RITZZ_TECH_B64",
         }
         selected_channel = os.environ.get("RITZZ_YOUTUBE_CHANNEL", "").strip()

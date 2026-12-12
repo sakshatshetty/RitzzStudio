@@ -103,7 +103,7 @@ jobs:
           fi
           mkdir -p .pipeline-artifacts
           # The release asset keeps its original file name (for example
-          # Sakshath_Video1_FlowReady.txt); "Flow_Ready.txt" is only its label,
+          # SU_Video1_FlowReady.txt); "Flow_Ready.txt" is only its label,
           # which gh's --pattern does not match. Download the single .txt asset
           # and normalise its name.
           rm -f .pipeline-artifacts/Flow_Ready.txt
